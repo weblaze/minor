@@ -1,0 +1,21 @@
+description: >-
+  Kaggle job 1 of the week of 2026-11-30: two new generators at full size. GPU 0: StyleGAN2-style generator
+  (z-dependent 4 x 4 input, mapping at full lr) with the R3GAN loss + R1 10 + R2 10, 64 channels, batch 64, mixed
+  precision, seed 0, 9.5 h; comparable with the R3GAN run of the residual generator of 2026-11-28 (FD 434 at step
+  36136). Laptop batch 14 at 32 channels: varied samples, FD 1608 and still falling after 2 h. GPU 1: G-Diff, latent
+  flow matching on Stable Diffusion VAE latents (4 x 16 x 16), UNet 128 channels, batch 128, mixed precision, seed 0,
+  9.5 h; SD VAE reconstructions of the test paintings give FD 84, the floor for this generator; laptop timing run
+  FD 1080 after 300 steps. float16 could not be tested on the laptop (cuDNN gives NaN on the GTX 1650), so each run
+  falls back to float32 for the remaining time if the float16 run stops with a non-finite loss.
+name: abstraction-gen-style-diff
+branch: pipeline
+kernels:
+  - "{user}/abstraction-features"
+inputs:
+  ART_ZIP: abstract_art.zip
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+chains:
+  - - s=$SECONDS; G="python methods/gan/train_gan.py --seed 0 --channels 64 --batch-size 64 --steps 200000 --arch style --no-spectral-norm --loss rpgan --r1 10 --r2 10"; $G --amp --tag style --hours 9.5 || $G --tag style32 --hours $(awk "BEGIN{print (34200-($SECONDS-$s))/3600}")
+  - - s=$SECONDS; D="python methods/diffusion/train_diffusion.py --seed 0"; $D --amp --tag sdvae --hours 9.5 || $D --tag sdvae32 --hours $(awk "BEGIN{print (34200-($SECONDS-$s))/3600}")

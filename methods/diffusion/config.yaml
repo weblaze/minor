@@ -1,0 +1,20 @@
+# G-Diff. Unconditional latent diffusion model of abstract art (flow matching), trained on the training split
+# of the art collection. No value has been validated by a full run.
+diffusion:
+  autoencoder: sd-vae-ft-mse
+  flip: true              # horizontal mirrors of the training images, as in G-GAN
+  base_channels: 128
+  mults: [1, 2, 2]        # levels 16, 8 and 4 for 16 x 16 latents
+  blocks: 2
+  heads: 4
+  dropout: 0.1            # small data set
+  batch_size: 128
+  lr: 1.0e-4
+  weight_decay: 0.0
+  grad_clip: 1.0
+  ema: 0.9995
+  steps: 200000
+  sample_steps: 32        # Heun steps, 63 network evaluations per sample
+  log_every: 100
+  eval_every: 5000
+  n_eval_samples: 2000
