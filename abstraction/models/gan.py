@@ -1,4 +1,5 @@
-"""Generator network of G-GAN (methods/gan/train_gan.py).
+"""Generator networks of G-GAN (methods/gan/train_gan.py): the residual `Generator` and the StyleGAN2-style
+`StyleGenerator` (`--arch style`).
 
 Moved unchanged from methods/gan/train_gan.py, so that bridges can load a trained generator through
 abstraction.generators.GANGenerator. Parameter names are those of the checkpoints written before the move.
@@ -34,3 +35,62 @@ class Generator(nn.Module):
     def forward(self, z):
         x = self.first(z).view(len(z), self.widths[0], 4, 4)
         return torch.tanh(self.out(F.relu(self.norm(self.blocks(x)))))
+
+
+class ModulatedConv(nn.Module):
+    """Convolution whose input channels are scaled per sample by a style vector (StyleGAN2, arXiv 1912.04958),
+    with weight demodulation. Weights use the equalised learning rate of StyleGAN."""
+
+    def __init__(self, a, b, k, w_dim, demodulate=True):
+        super().__init__()
+        self.weight = nn.Parameter(torch.randn(b, a, k, k))
+        self.bias = nn.Parameter(torch.zeros(b))
+        self.affine = nn.Linear(w_dim, a)
+        nn.init.ones_(self.affine.bias)
+        self.scale, self.pad, self.demodulate = (a * k * k) ** -0.5, k // 2, demodulate
+
+    def forward(self, x, w):
+        n, a, h, wd = x.shape
+        weight = self.scale * self.weight.unsqueeze(0) * self.affine(w).view(n, 1, a, 1, 1)
+        if self.demodulate:
+            weight = weight * torch.rsqrt(weight.pow(2).sum(dim=(2, 3, 4), keepdim=True) + 1e-8)
+        out = F.conv2d(x.reshape(1, n * a, h, wd), weight.reshape(-1, a, *weight.shape[3:]).to(x.dtype),
+                       padding=self.pad, groups=n)
+        return out.view(n, -1, h, wd) + self.bias.view(1, -1, 1, 1).to(x.dtype)
+
+
+class StyleGenerator(nn.Module):
+    """StyleGAN2-style generator, reduced: a mapping network from z to w, a learned 4 x 4 constant, modulated
+    convolutions with demodulation and skip connections to RGB at every resolution. No noise inputs (the
+    output is a deterministic function of z), no style mixing, no path-length penalty. Same widths and
+    output range as `Generator`."""
+
+    def __init__(self, latent_dim, ch, mapping_layers=4):
+        super().__init__()
+        widths = [ch * 8, ch * 8, ch * 4, ch * 2, ch, ch]
+        layers = []
+        for _ in range(mapping_layers):
+            layers += [nn.Linear(latent_dim, latent_dim), nn.LeakyReLU(0.2)]
+        self.mapping = nn.Sequential(*layers)
+        self.const = nn.Parameter(torch.randn(1, widths[0], 4, 4))
+        self.first = ModulatedConv(widths[0], widths[0], 3, latent_dim)
+        self.convs = nn.ModuleList()
+        for a, b in zip(widths[:-1], widths[1:]):
+            self.convs.append(nn.ModuleList([ModulatedConv(a, b, 3, latent_dim), ModulatedConv(b, b, 3, latent_dim)]))
+        self.to_rgb = nn.ModuleList([ModulatedConv(c, 3, 1, latent_dim, demodulate=False) for c in widths])
+
+    def forward(self, z):
+        w = self.mapping(z * torch.rsqrt(z.pow(2).mean(dim=1, keepdim=True) + 1e-8))
+        x = F.leaky_relu(self.first(self.const.expand(len(z), -1, -1, -1), w), 0.2)
+        rgb = self.to_rgb[0](x, w)
+        for (conv1, conv2), to_rgb in zip(self.convs, self.to_rgb[1:]):
+            x = F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+            x = F.leaky_relu(conv2(F.leaky_relu(conv1(x, w), 0.2), w), 0.2)
+            rgb = F.interpolate(rgb, scale_factor=2, mode="bilinear", align_corners=False) + to_rgb(x, w)
+        return torch.tanh(rgb)
+
+
+def build_generator(latent_dim, ch, arch="resnet", mapping_layers=4):
+    if arch == "style":
+        return StyleGenerator(latent_dim, ch, mapping_layers)
+    return Generator(latent_dim, ch)

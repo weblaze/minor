@@ -1,6 +1,6 @@
 import torch
 
-from abstraction.models.gan import Generator as GANNetwork
+from abstraction.models.gan import build_generator
 
 from .base import Generator
 
@@ -23,7 +23,8 @@ class GANGenerator(Generator):
     @classmethod
     def load(cls, path, config, device):
         state = torch.load(path, map_location=device, weights_only=True)
-        network = GANNetwork(state["latent_dim"], state["base_channels"]).to(device)
+        network = build_generator(state["latent_dim"], state["base_channels"], state.get("arch", "resnet"),
+                                  state.get("mapping_layers", 4)).to(device)
         network.load_state_dict(state["model"])
         network.eval()
         for p in network.parameters():

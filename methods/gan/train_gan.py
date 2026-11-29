@@ -16,6 +16,8 @@ grid. The run stops at `gan.steps` or when `--hours` of wall-clock time have pas
 Usage:
   python methods/gan/train_gan.py --seed 0 [--channels 64] [--hours 9] [--no-spectral-norm --r1 10]
   python methods/gan/train_gan.py --seed 0 --no-spectral-norm --loss rpgan --r1 10 --r2 10
+  python methods/gan/train_gan.py --seed 0 --arch style --no-spectral-norm --loss rpgan --r1 10 --r2 10
+  python methods/gan/train_gan.py --seed 0 --disc projected          (hinge, spectral norm in the heads, no R1)
 """
 import argparse
 import copy
@@ -31,7 +33,7 @@ from torchvision.utils import save_image
 
 from abstraction.data.datasets import ImageDataset
 from abstraction.encoders.dino import DinoFeatures
-from abstraction.models.gan import Generator
+from abstraction.models.gan import build_generator
 from abstraction.metrics.distribution import frechet_distance, kernel_distance
 from abstraction.utils.config import load_config
 from abstraction.utils.runlog import RunLog, set_seed
@@ -66,6 +68,62 @@ class Discriminator(nn.Module):
 
     def forward(self, x):
         return self.out(F.relu(self.features(x)).sum(dim=(2, 3))).squeeze(1)
+
+
+class ProjectedDiscriminator(nn.Module):
+    """Projected GAN discriminator (Sauer et al., arXiv 2111.01007) on a frozen self-supervised feature network,
+    DINO v1 ViT-B/16 in place of the paper's label-supervised EfficientNet. The token maps of four blocks each pass
+    a fixed random 1 x 1 projection and a small trainable convolutional head; the output is the logit maps of all
+    heads, flattened. The frozen network is not stored in checkpoints. DINOv2, the evaluation encoder, is not used.
+    `pretrained=False` builds a small random ViT for smoke runs."""
+
+    def __init__(self, size=224, blocks=(3, 6, 9, 12), proj=256, spectral_norm=True, pretrained=True):
+        super().__init__()
+        from transformers import ViTConfig, ViTModel
+        if pretrained:
+            self.net = ViTModel.from_pretrained("facebook/dino-vitb16", add_pooling_layer=False, revision="refs/pr/1")
+        else:
+            blocks = (1, 2)
+            self.net = ViTModel(ViTConfig(hidden_size=64, num_hidden_layers=2, num_attention_heads=4,
+                                          intermediate_size=128, patch_size=16, image_size=224), add_pooling_layer=False)
+        self.net.eval()
+        for p in self.net.parameters():
+            p.requires_grad = False
+        dim, g = self.net.config.hidden_size, torch.Generator().manual_seed(0)
+        self.register_buffer("projections", torch.randn(len(blocks), proj, dim, generator=g) / dim ** 0.5)
+        wrap = nn.utils.spectral_norm if spectral_norm else (lambda m: m)
+        self.heads = nn.ModuleList([nn.Sequential(
+            wrap(nn.Conv2d(proj, proj, 3, padding=1)), nn.LeakyReLU(0.2),
+            wrap(nn.Conv2d(proj, proj, 4, stride=2, padding=1)), nn.LeakyReLU(0.2),
+            wrap(nn.Conv2d(proj, 1, 1))) for _ in blocks])
+        self.register_buffer("mean", torch.tensor((0.485, 0.456, 0.406)).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor((0.229, 0.224, 0.225)).view(1, 3, 1, 1))
+        self.size, self.blocks = size, blocks
+
+    def train(self, mode=True):
+        super().train(mode)
+        self.net.eval()
+        return self
+
+    def state_dict(self, *args, **kwargs):
+        return {k: v for k, v in super().state_dict(*args, **kwargs).items() if not k.startswith("net.")}
+
+    def load_state_dict(self, state, strict=True):
+        result = super().load_state_dict(state, strict=False)
+        if strict and (result.unexpected_keys or any(not k.startswith("net.") for k in result.missing_keys)):
+            raise RuntimeError(f"state mismatch: {result}")
+        return result
+
+    def forward(self, x):
+        x = F.interpolate(x * 0.5 + 0.5, size=(self.size, self.size), mode="bilinear", align_corners=False)
+        hidden = self.net(pixel_values=(x - self.mean) / self.std, output_hidden_states=True,
+                          interpolate_pos_encoding=True).hidden_states
+        n, side = len(x), self.size // 16
+        outs = []
+        for b, proj, head in zip(self.blocks, self.projections, self.heads):
+            tokens = hidden[b][:, 1:] @ proj.T.to(hidden[b].dtype)
+            outs.append(head(tokens.transpose(1, 2).reshape(n, -1, side, side)).flatten(1))
+        return torch.cat(outs, dim=1)
 
 
 def augment(x, policy):
@@ -130,6 +188,13 @@ def main():
     parser.add_argument("--loss", choices=("hinge", "rpgan"), default=None, help="overrides gan.loss")
     parser.add_argument("--r2", type=float, default=None, help="overrides gan.r2_weight (penalty on generated images)")
     parser.add_argument("--no-spectral-norm", action="store_true", help="discriminator without spectral normalisation")
+    parser.add_argument("--arch", choices=("resnet", "style"), default=None,
+                        help="generator: residual (default) or StyleGAN2-style with a mapping network")
+    parser.add_argument("--mapping-layers", type=int, default=None, help="overrides gan.mapping_layers (style only)")
+    parser.add_argument("--disc", choices=("resnet", "projected"), default=None,
+                        help="discriminator: residual (default) or projected on frozen DINO v1")
+    parser.add_argument("--proj-size", type=int, default=None,
+                        help="overrides gan.proj_size, the input size of DINO v1 in the projected discriminator")
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--eval-every", type=int, default=None)
     parser.add_argument("--amp", action="store_true",
@@ -155,6 +220,14 @@ def main():
         hp["loss"] = args.loss
     if args.r2 is not None:
         hp["r2_weight"] = args.r2
+    hp.setdefault("arch", "resnet")
+    hp.setdefault("mapping_layers", 4)
+    hp.setdefault("mapping_lr_mult", 0.01)
+    hp.setdefault("disc", "resnet")
+    hp.setdefault("proj_size", 224)
+    for key in ("arch", "mapping_layers", "disc", "proj_size"):
+        if getattr(args, key) is not None:
+            hp[key] = getattr(args, key)
     if args.no_spectral_norm:
         hp["spectral_norm"] = False
     if args.batch_size:
@@ -185,13 +258,21 @@ def main():
                         for x in DataLoader(train_set, batch_size=64, num_workers=workers)]).to(device)
     test_features = features_of(dino, DataLoader(test_set, batch_size=64), device)
 
-    generator = Generator(hp["latent_dim"], hp["base_channels"]).to(device)
-    discriminator = Discriminator(hp["base_channels"], hp["spectral_norm"]).to(device)
+    generator = build_generator(hp["latent_dim"], hp["base_channels"], hp["arch"], hp["mapping_layers"]).to(device)
+    if hp["disc"] == "projected":
+        discriminator = ProjectedDiscriminator(hp["proj_size"], spectral_norm=hp["spectral_norm"],
+                                               pretrained=not args.smoke).to(device)
+    else:
+        discriminator = Discriminator(hp["base_channels"], hp["spectral_norm"]).to(device)
     average = copy.deepcopy(generator).eval()
     for p in average.parameters():
         p.requires_grad = False
-    opt_g = torch.optim.Adam(generator.parameters(), lr=hp["lr"], betas=tuple(hp["betas"]))
-    opt_d = torch.optim.Adam(discriminator.parameters(), lr=hp["lr"], betas=tuple(hp["betas"]))
+    mapping = [p for n, p in generator.named_parameters() if n.startswith("mapping.")]
+    rest = [p for n, p in generator.named_parameters() if not n.startswith("mapping.")]
+    groups = [{"params": rest}] + ([{"params": mapping, "lr": hp["lr"] * hp["mapping_lr_mult"]}] if mapping else [])
+    opt_g = torch.optim.Adam(groups, lr=hp["lr"], betas=tuple(hp["betas"]))
+    opt_d = torch.optim.Adam([p for p in discriminator.parameters() if p.requires_grad], lr=hp["lr"],
+                             betas=tuple(hp["betas"]))
     log.save_json("data.json", {"n_train": len(train_set), "n_test": len(test_set),
                                 "generator_parameters": sum(p.numel() for p in generator.parameters()),
                                 "discriminator_parameters": sum(p.numel() for p in discriminator.parameters())})
@@ -219,8 +300,9 @@ def main():
                 kernel_distance=kid, kernel_distance_std=kid_std)
         with torch.no_grad():
             save_image(average(fixed) * 0.5 + 0.5, log.dir / f"samples_{step:06d}.png", nrow=8)
-        torch.save({"model": average.state_dict(), "latent_dim": hp["latent_dim"],
-                    "base_channels": hp["base_channels"], "step": step, "seed": seed}, log.dir / "generator.pt")
+        torch.save({"model": average.state_dict(), "latent_dim": hp["latent_dim"], "base_channels": hp["base_channels"],
+                    "arch": hp["arch"], "mapping_layers": hp["mapping_layers"], "step": step, "seed": seed},
+                   log.dir / "generator.pt")
         torch.save({**{name: part.state_dict() for name, part in parts.items()}, "step": step},
                    log.dir / "checkpoint.pt")
 
