@@ -62,8 +62,9 @@ class ModulatedConv(nn.Module):
 class StyleGenerator(nn.Module):
     """StyleGAN2-style generator, reduced: a mapping network from z to w, a learned 4 x 4 constant, modulated
     convolutions with demodulation and skip connections to RGB at every resolution. No noise inputs (the
-    output is a deterministic function of z), no style mixing, no path-length penalty. Same widths and
-    output range as `Generator`."""
+    output is a deterministic function of z), so the 4 x 4 input is the constant plus a linear map of w, which
+    lets the layout vary with z. No style mixing, no path-length penalty. Same widths and output range as
+    `Generator`."""
 
     def __init__(self, latent_dim, ch, mapping_layers=4):
         super().__init__()
@@ -73,6 +74,7 @@ class StyleGenerator(nn.Module):
             layers += [nn.Linear(latent_dim, latent_dim), nn.LeakyReLU(0.2)]
         self.mapping = nn.Sequential(*layers)
         self.const = nn.Parameter(torch.randn(1, widths[0], 4, 4))
+        self.input = nn.Linear(latent_dim, widths[0] * 16)
         self.first = ModulatedConv(widths[0], widths[0], 3, latent_dim)
         self.convs = nn.ModuleList()
         for a, b in zip(widths[:-1], widths[1:]):
@@ -81,7 +83,8 @@ class StyleGenerator(nn.Module):
 
     def forward(self, z):
         w = self.mapping(z * torch.rsqrt(z.pow(2).mean(dim=1, keepdim=True) + 1e-8))
-        x = F.leaky_relu(self.first(self.const.expand(len(z), -1, -1, -1), w), 0.2)
+        x = self.const + self.input(w).view(len(z), -1, 4, 4)
+        x = F.leaky_relu(self.first(x, w), 0.2)
         rgb = self.to_rgb[0](x, w)
         for (conv1, conv2), to_rgb in zip(self.convs, self.to_rgb[1:]):
             x = F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)

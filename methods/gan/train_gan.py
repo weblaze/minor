@@ -70,11 +70,25 @@ class Discriminator(nn.Module):
         return self.out(F.relu(self.features(x)).sum(dim=(2, 3))).squeeze(1)
 
 
+class MinibatchStd(nn.Module):
+    def __init__(self, group=4):
+        super().__init__()
+        self.group = group
+
+    def forward(self, x):
+        n, c, h, w = x.shape
+        g = self.group if n % self.group == 0 else 1
+        y = x.float().view(g, -1, c, h, w)
+        y = (y - y.mean(dim=0)).pow(2).mean(dim=0).add(1e-8).sqrt().mean(dim=(1, 2, 3))
+        return torch.cat([x, y.view(-1, 1, 1, 1).repeat(g, 1, h, w).to(x.dtype)], dim=1)
+
+
 class ProjectedDiscriminator(nn.Module):
     """Projected GAN discriminator (Sauer et al., arXiv 2111.01007) on a frozen self-supervised feature network,
     DINO v1 ViT-B/16 in place of the paper's label-supervised EfficientNet. The token maps of four blocks each pass
     a fixed random 1 x 1 projection and a small trainable convolutional head; the output is the logit maps of all
-    heads, flattened. The frozen network is not stored in checkpoints. DINOv2, the evaluation encoder, is not used.
+    heads, flattened. Each head also sees a minibatch standard deviation channel, so that it can detect repeated
+    images in a batch. The frozen network is not stored in checkpoints. DINOv2, the evaluation encoder, is not used.
     `pretrained=False` builds a small random ViT for smoke runs."""
 
     def __init__(self, size=224, blocks=(3, 6, 9, 12), proj=256, spectral_norm=True, pretrained=True):
@@ -93,7 +107,7 @@ class ProjectedDiscriminator(nn.Module):
         self.register_buffer("projections", torch.randn(len(blocks), proj, dim, generator=g) / dim ** 0.5)
         wrap = nn.utils.spectral_norm if spectral_norm else (lambda m: m)
         self.heads = nn.ModuleList([nn.Sequential(
-            wrap(nn.Conv2d(proj, proj, 3, padding=1)), nn.LeakyReLU(0.2),
+            MinibatchStd(), wrap(nn.Conv2d(proj + 1, proj, 3, padding=1)), nn.LeakyReLU(0.2),
             wrap(nn.Conv2d(proj, proj, 4, stride=2, padding=1)), nn.LeakyReLU(0.2),
             wrap(nn.Conv2d(proj, 1, 1))) for _ in blocks])
         self.register_buffer("mean", torch.tensor((0.485, 0.456, 0.406)).view(1, 3, 1, 1))
@@ -222,7 +236,7 @@ def main():
         hp["r2_weight"] = args.r2
     hp.setdefault("arch", "resnet")
     hp.setdefault("mapping_layers", 4)
-    hp.setdefault("mapping_lr_mult", 0.01)
+    hp.setdefault("mapping_lr_mult", 1.0)
     hp.setdefault("disc", "resnet")
     hp.setdefault("proj_size", 224)
     for key in ("arch", "mapping_layers", "disc", "proj_size"):
