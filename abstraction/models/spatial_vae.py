@@ -34,25 +34,31 @@ class SpatialVAE(nn.Module):
 
     Residual blocks with GroupNorm; downsampling by strided convolution,
     upsampling by nearest-neighbour interpolation followed by a convolution.
+    `blocks` residual blocks per resolution (1 gives the original S1 network
+    with the same parameter names).
     """
 
-    def __init__(self, latent_channels=4, base_channels=64):
+    def __init__(self, latent_channels=4, base_channels=64, blocks=1):
         super().__init__()
         c1, c2, c3 = base_channels, base_channels * 2, base_channels * 4
+
+        def res(a, b):
+            return [ResBlock(a, b)] + [ResBlock(b, b) for _ in range(blocks - 1)]
+
         self.encoder = nn.Sequential(
             nn.Conv2d(3, c1, 3, padding=1),
-            ResBlock(c1, c1), nn.Conv2d(c1, c1, 3, stride=2, padding=1),
-            ResBlock(c1, c2), nn.Conv2d(c2, c2, 3, stride=2, padding=1),
-            ResBlock(c2, c3), nn.Conv2d(c3, c3, 3, stride=2, padding=1),
+            *res(c1, c1), nn.Conv2d(c1, c1, 3, stride=2, padding=1),
+            *res(c1, c2), nn.Conv2d(c2, c2, 3, stride=2, padding=1),
+            *res(c2, c3), nn.Conv2d(c3, c3, 3, stride=2, padding=1),
             ResBlock(c3, c3), _norm(c3), nn.SiLU(),
             nn.Conv2d(c3, 2 * latent_channels, 3, padding=1),
         )
         self.decoder = nn.Sequential(
             nn.Conv2d(latent_channels, c3, 3, padding=1),
-            ResBlock(c3, c3), Upsample(c3),
-            ResBlock(c3, c2), Upsample(c2),
-            ResBlock(c2, c1), Upsample(c1),
-            ResBlock(c1, c1), _norm(c1), nn.SiLU(),
+            *res(c3, c3), Upsample(c3),
+            *res(c3, c2), Upsample(c2),
+            *res(c2, c1), Upsample(c1),
+            *res(c1, c1), _norm(c1), nn.SiLU(),
             nn.Conv2d(c1, 3, 3, padding=1), nn.Tanh(),
         )
 

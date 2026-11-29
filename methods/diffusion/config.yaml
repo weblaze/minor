@@ -18,3 +18,20 @@ diffusion:
   log_every: 100
   eval_every: 5000
   n_eval_samples: 2000
+
+# Own autoencoder for G-Diff (methods/diffusion/train_autoencoder.py), trained on the art collection only.
+autoencoder:
+  latent_channels: 4
+  base_channels: 128      # widths 128 / 256 / 512 at 128 / 64 / 32 px
+  blocks: 2
+  batch_size: 16
+  lr: 1.0e-4
+  betas: [0.5, 0.9]
+  kl_weight: 1.0e-6       # as the kl-f8 autoencoder of latent diffusion
+  perceptual_weight: 1.0
+  adv_weight: 0.5
+  adv_start: 10000
+  disc_channels: 64
+  steps: 200000
+  log_every: 100
+  eval_every: 2500

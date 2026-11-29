@@ -1,8 +1,9 @@
 """G-Diff: unconditional latent diffusion model of abstract art (128 px), trained by flow matching.
 
-The training images (and their horizontal mirrors) are encoded once by a frozen autoencoder, at present the
-Stable Diffusion VAE (`abstraction/encoders/sd_vae.py`, 4 x 16 x 16 latents at 128 px), and the latents are
-standardised per channel with training statistics. A UNet (`abstraction/models/diffusion.py`) predicts the
+The training images (and their horizontal mirrors) are encoded once by a frozen autoencoder, the Stable Diffusion
+VAE (`abstraction/encoders/sd_vae.py`) or the own autoencoder trained on the art collection only
+(`methods/diffusion/train_autoencoder.py`, `--autoencoder <run>/autoencoder.pt`), both 4 x 16 x 16 latents at
+128 px, and the latents are standardised per channel with training statistics. A UNet (`abstraction/models/diffusion.py`) predicts the
 velocity of the straight path x_t = (1 - t) x_0 + t e between a latent x_0 and Gaussian noise e (rectified flow,
 Liu et al. 2022; Lipman et al. 2022); t is drawn from a logit-normal distribution (Esser et al. 2024). Sampling
 integrates the ODE from t = 1 to t = 0 with Heun's method, so a noise tensor gives exactly one image. An
@@ -16,6 +17,7 @@ autoencoder's reconstructions of the test paintings give the lowest FD this gene
 
 Usage:
   python methods/diffusion/train_diffusion.py --seed 0 [--channels 128] [--batch-size 128] [--hours 9] [--amp]
+  python methods/diffusion/train_diffusion.py --seed 0 --autoencoder runs/autoencoder_seed0_<time>/autoencoder.pt
   python methods/diffusion/train_diffusion.py --smoke
 """
 import argparse
@@ -35,6 +37,7 @@ from abstraction.encoders.dino import DinoFeatures
 from abstraction.encoders.sd_vae import SDVAE
 from abstraction.metrics.distribution import frechet_distance, kernel_distance
 from abstraction.models.diffusion import LatentUNet
+from abstraction.models.spatial_vae import SpatialVAE
 from abstraction.utils.config import load_config
 from abstraction.utils.runlog import RunLog, set_seed
 
@@ -42,6 +45,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gan"))
 from train_gan import SyntheticImages, features_of  # noqa: E402
 
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
+
+
+class OwnAutoencoder(torch.nn.Module):
+    def __init__(self, path, device):
+        super().__init__()
+        state = torch.load(path, map_location=device, weights_only=True)
+        self.model = SpatialVAE(state["latent_channels"], state["base_channels"], state["blocks"])
+        self.model.load_state_dict(state["model"])
+        self.model.eval()
+        for p in self.model.parameters():
+            p.requires_grad = False
+
+    @torch.no_grad()
+    def encode(self, x):
+        return self.model.encode(x)[0]
+
+    def decode(self, z):
+        return self.model.decode(z).clamp(-1, 1)
 
 
 @torch.no_grad()
@@ -80,6 +101,8 @@ def main():
     parser.add_argument("--config", default=str(CONFIG_PATH))
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--tag", default=None, help="appended to the run directory name")
+    parser.add_argument("--autoencoder", default=None,
+                        help="sd-vae-ft-mse (default) or the autoencoder.pt of methods/diffusion/train_autoencoder.py")
     parser.add_argument("--channels", type=int, default=None, help="overrides diffusion.base_channels")
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--steps", type=int, default=None)
@@ -99,6 +122,8 @@ def main():
     if args.tag:
         config["system"]["tag"] = args.tag
     hp = config["diffusion"]
+    if args.autoencoder:
+        hp["autoencoder"] = args.autoencoder
     for key, name in (("channels", "base_channels"), ("batch_size", "batch_size"), ("eval_every", "eval_every"),
                       ("n_eval", "n_eval_samples"), ("sample_steps", "sample_steps")):
         if getattr(args, key):
@@ -124,7 +149,10 @@ def main():
         train_set = ImageDataset(config["paths"]["abstract_art"], size=size, train=False, split="train", **split)
         test_set = ImageDataset(config["paths"]["abstract_art"], size=size, train=False, split="test", **split)
         dino = DinoFeatures(config["dino"]["size"], config["dino"]["pooling"]).to(device)
-    autoencoder = SDVAE(pretrained=not args.smoke).to(device)
+    if hp["autoencoder"] == "sd-vae-ft-mse":
+        autoencoder = SDVAE(pretrained=not args.smoke).to(device)
+    else:
+        autoencoder = OwnAutoencoder(hp["autoencoder"], device).to(device)
 
     latents, train_batches = [], []
     for x in DataLoader(train_set, batch_size=32):
@@ -187,7 +215,7 @@ def main():
         save_image(generate(fixed) * 0.5 + 0.5, log.dir / f"samples_{step:06d}.png", nrow=8)
         torch.save({"model": average.state_dict(), "latent_shape": latent_shape, "base_channels": hp["base_channels"],
                     "mults": list(hp["mults"]), "blocks": hp["blocks"], "heads": hp["heads"],
-                    "latent_mean": mean.cpu(), "latent_std": std.cpu(), "autoencoder": "sd-vae-ft-mse",
+                    "latent_mean": mean.cpu(), "latent_std": std.cpu(), "autoencoder": hp["autoencoder"],
                     "sample_steps": hp["sample_steps"], "step": step, "seed": seed}, log.dir / "generator.pt")
         torch.save({**{name: part.state_dict() for name, part in parts.items()}, "step": step}, log.dir / "checkpoint.pt")
 
