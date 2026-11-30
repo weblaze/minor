@@ -74,18 +74,28 @@ class DinoV1Perceptual(nn.Module):
 
 
 class PatchDiscriminator(nn.Module):
-    """PatchGAN (Isola et al. 2017) with spectral normalisation: 128 px -> 14 x 14 logits."""
+    """PatchGAN (Isola et al. 2017): 128 px -> 14 x 14 logits. norm="batch" is the VQGAN discriminator (batch norm
+    on the inner layers, weights from N(0, 0.02)); norm="spectral" (spectral norm on every layer) is the version of
+    batch 15, whose critic never learned (hinge loss 2.0 throughout)."""
 
-    def __init__(self, ch=64, layers=3):
+    def __init__(self, ch=64, layers=3, norm="batch"):
         super().__init__()
-        sn = nn.utils.spectral_norm
+        sn = nn.utils.spectral_norm if norm == "spectral" else (lambda m: m)
         seq, width = [sn(nn.Conv2d(3, ch, 4, 2, 1)), nn.LeakyReLU(0.2)], ch
         for i in range(1, layers + 1):
             nxt = ch * min(2 ** i, 8)
-            seq += [sn(nn.Conv2d(width, nxt, 4, 2 if i < layers else 1, 1)), nn.LeakyReLU(0.2)]
+            conv = nn.Conv2d(width, nxt, 4, 2 if i < layers else 1, 1, bias=norm != "batch")
+            seq += [sn(conv)] + ([nn.BatchNorm2d(nxt)] if norm == "batch" else []) + [nn.LeakyReLU(0.2)]
             width = nxt
         seq.append(sn(nn.Conv2d(width, 1, 4, 1, 1)))
         self.net = nn.Sequential(*seq)
+        if norm == "batch":
+            for m in self.modules():
+                if isinstance(m, nn.Conv2d):
+                    nn.init.normal_(m.weight, 0.0, 0.02)
+                elif isinstance(m, nn.BatchNorm2d):
+                    nn.init.normal_(m.weight, 1.0, 0.02)
+                    nn.init.zeros_(m.bias)
 
     def forward(self, x):
         return self.net(x)
@@ -143,7 +153,7 @@ def main():
 
     model = SpatialVAE(hp["latent_channels"], hp["base_channels"], hp["blocks"]).to(device)
     perceptual = DinoV1Perceptual(pretrained=not args.smoke).to(device)
-    discriminator = PatchDiscriminator(hp["disc_channels"]).to(device)
+    discriminator = PatchDiscriminator(hp["disc_channels"], norm=hp.get("disc_norm", "batch")).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=hp["lr"], betas=tuple(hp["betas"]))
     opt_d = torch.optim.Adam(discriminator.parameters(), lr=hp["lr"], betas=tuple(hp["betas"]))
     last_layer = model.decoder[-2].weight
