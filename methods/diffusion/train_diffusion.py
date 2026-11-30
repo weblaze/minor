@@ -110,7 +110,7 @@ def main():
     parser.add_argument("--eval-every", type=int, default=None)
     parser.add_argument("--n-eval", type=int, default=None, help="overrides diffusion.n_eval_samples")
     parser.add_argument("--sample-steps", type=int, default=None, help="overrides diffusion.sample_steps (Heun steps)")
-    parser.add_argument("--amp", action="store_true", help="mixed precision (float16) for the UNet and the decoder")
+    parser.add_argument("--amp", action="store_true", help="mixed precision (float16) for the UNet and the SD VAE decoder")
     parser.add_argument("--resume", default=None,
                         help="checkpoint.pt of an earlier run; continues from its step with its networks and optimiser")
     parser.add_argument("--smoke", action="store_true",
@@ -170,7 +170,8 @@ def main():
     test_features = features_of(dino, test_batches, device)
 
     def decode(z):
-        with torch.autocast(device.type, enabled=amp):
+        # the own autoencoder was trained in float32 and float16 could not be tested on the laptop; it decodes in float32
+        with torch.autocast(device.type, enabled=amp and isinstance(autoencoder, SDVAE)):
             return autoencoder.decode(z * std + mean).float()
 
     with torch.no_grad():
