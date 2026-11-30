@@ -1,0 +1,24 @@
+description: >-
+  Speed and memory test for abstraction-drawer-s3-gdiff (last hour of the weekly quota, Arunav 2026-12-01), about
+  30 min. GPU 0: the drawer (G-Diff on SD VAE conditioned on DINOv2), float16, 1000 steps with evaluations at 500 and
+  1000 on 256 samples; seconds per step, float16 stability and a first look at whether images follow their condition.
+  GPU 1: S3 + structure + no-repeat through G-Diff on SD VAE (gradients through 8 Heun steps), batch 32, 200 steps with
+  a validation at the end (full 32-step sampling); seconds per step decide the step count of the full job. GPU memory
+  sampled every 30 s into runs/memory.log.
+name: abstraction-speed-drawer-s3-gdiff
+branch: pipeline
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gen-style-diff"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_sdvae_seed0_20261129T191134Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+  - (nvidia-smi --query-gpu=index,memory.used --format=csv,noheader -l 30 > runs/memory.log 2>&1 &)
+chains:
+  - - python methods/diffusion/train_diffusion.py --seed 0 --condition dinov2 --amp --tag drawerspeed --steps 1000 --eval-every 500 --n-eval 256 --hours 0.4
+  - - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 200 --seed 0 --tag gdiffspeed --hours 0.4
