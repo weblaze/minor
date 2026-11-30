@@ -4,10 +4,12 @@ A bridge loads its generator with `load_generator(args.generator, args.vae, conf
 `--generator` selects the implementation and `--vae` names the checkpoint.
 """
 from .base import Generator
+from .diffusion import DiffusionGenerator
 from .gan import GANGenerator
 from .vae import SpatialVAEGenerator, VectorVAEGenerator
 
 GENERATORS = {
+    "diffusion": DiffusionGenerator,
     "gan": GANGenerator,
     "spatial_vae": SpatialVAEGenerator,
     "vector_vae": VectorVAEGenerator,
@@ -17,7 +19,8 @@ GENERATORS = {
 def add_generator_argument(parser, default):
     parser.add_argument("--generator", choices=sorted(GENERATORS), default=default,
                         help=f"image generator loaded from --vae, the checkpoint (default: {default}); "
-                             "gan: generator.pt of methods/gan/train_gan.py")
+                             "gan: generator.pt of methods/gan/train_gan.py; "
+                             "diffusion: generator.pt of methods/diffusion/train_diffusion.py")
     return parser
 
 
