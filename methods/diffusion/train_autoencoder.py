@@ -112,6 +112,8 @@ def main():
     parser.add_argument("--hours", type=float, default=None, help="stop after this much wall-clock time")
     parser.add_argument("--eval-every", type=int, default=None)
     parser.add_argument("--adv-start", type=int, default=None, help="overrides autoencoder.adv_start")
+    parser.add_argument("--amp", action="store_true",
+                        help="mixed precision (float16) in training; evaluation stays in float32")
     parser.add_argument("--resume", default=None,
                         help="checkpoint.pt of an earlier run; continues from its step with its networks and optimisers")
     parser.add_argument("--smoke", action="store_true",
@@ -134,7 +136,8 @@ def main():
         hp = {**hp, "batch_size": 4, "base_channels": 32, "blocks": 1, "adv_start": 20}
     device = torch.device(config["system"]["device"] if torch.cuda.is_available() else "cpu")
     set_seed(seed)
-    config["run"] = {"steps": steps, "hours": args.hours, "resume": args.resume}
+    amp = args.amp and device.type == "cuda"
+    config["run"] = {"steps": steps, "hours": args.hours, "amp": amp, "resume": args.resume}
     log = RunLog(config["paths"]["runs_dir"], "autoencoder" + ("_smoke" if args.smoke else ""), config, seed)
 
     size = config["image_size"]
@@ -160,12 +163,15 @@ def main():
     log.save_json("data.json", {"n_train": len(train_set), "n_test": len(test_set),
                                 "parameters": sum(p.numel() for p in model.parameters()),
                                 "discriminator_parameters": sum(p.numel() for p in discriminator.parameters())})
-    parts = {"model": model, "discriminator": discriminator, "opt": opt, "opt_d": opt_d}
+    scaler, scaler_d = torch.amp.GradScaler(enabled=amp), torch.amp.GradScaler(enabled=amp)
+    parts = {"model": model, "discriminator": discriminator, "opt": opt, "opt_d": opt_d,
+             "scaler": scaler, "scaler_d": scaler_d}
     first_step = 0
     if args.resume:
         state = torch.load(args.resume, map_location=device, weights_only=True)
         for name, part in parts.items():
-            part.load_state_dict(state[name])
+            if state.get(name) or not name.startswith("scaler"):
+                part.load_state_dict(state[name])
         first_step = state["step"]
 
     @torch.no_grad()
@@ -192,28 +198,37 @@ def main():
             x = images[index].to(device).float() / 127.5 - 1
             flip = torch.rand(len(x), device=device) < 0.5
             x = torch.where(flip.view(-1, 1, 1, 1), x.flip(3), x)
-            mu, logvar = model.encode(x)
-            recon = model.decode(mu + torch.randn_like(mu) * (0.5 * logvar).exp())
+            with torch.autocast(device.type, enabled=amp):
+                mu, logvar = model.encode(x)
+                recon = model.decode(mu + torch.randn_like(mu) * (0.5 * logvar).exp())
+                perc = perceptual(recon, x).float()
+            mu, logvar, recon = mu.float(), logvar.float(), recon.float()
             l1 = (recon - x).abs().mean()
-            perc = perceptual(recon, x)
             kl = 0.5 * (mu.pow(2) + logvar.exp() - 1 - logvar).sum(dim=(1, 2, 3)).mean()
             rec = l1 + hp["perceptual_weight"] * perc
             loss = rec + hp["kl_weight"] * kl
             adversarial = step >= hp["adv_start"]
             if adversarial:
-                gan = -discriminator(recon).mean()
-                g_rec = torch.autograd.grad(rec, last_layer, retain_graph=True)[0]
-                g_gan = torch.autograd.grad(gan, last_layer, retain_graph=True)[0]
-                weight = (g_rec.norm() / (g_gan.norm() + 1e-4)).clamp(max=1e4).detach()
+                with torch.autocast(device.type, enabled=amp):
+                    gan = -discriminator(recon).float().mean()
+                # both gradients carry the same loss scale, so their ratio is unaffected by it
+                g_rec = torch.autograd.grad(scaler.scale(rec), last_layer, retain_graph=True)[0]
+                g_gan = torch.autograd.grad(scaler.scale(gan), last_layer, retain_graph=True)[0]
+                ratio = g_rec.norm() / (g_gan.norm() + 1e-4 * scaler.get_scale())
+                weight = torch.nan_to_num(ratio, nan=0.0).clamp(max=1e4).detach()
                 loss = loss + hp["adv_weight"] * weight * gan
             opt.zero_grad(set_to_none=True)
-            loss.backward()
-            opt.step()
+            scaler.scale(loss).backward()
+            scaler.step(opt)
+            scaler.update()
             if adversarial:
-                d_loss = F.relu(1 - discriminator(x)).mean() + F.relu(1 + discriminator(recon.detach())).mean()
+                with torch.autocast(device.type, enabled=amp):
+                    real, fake = discriminator(x).float(), discriminator(recon.detach()).float()
+                d_loss = F.relu(1 - real).mean() + F.relu(1 + fake).mean()
                 opt_d.zero_grad(set_to_none=True)
-                d_loss.backward()
-                opt_d.step()
+                scaler_d.scale(d_loss).backward()
+                scaler_d.step(opt_d)
+                scaler_d.update()
             if not torch.isfinite(loss):
                 raise SystemExit(f"non-finite loss at step {step}")
             if step % hp["log_every"] == 0:
