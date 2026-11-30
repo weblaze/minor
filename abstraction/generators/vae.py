@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import torch
+import yaml
 
 from abstraction.models.spatial_vae import SpatialVAE
 from abstraction.models.vector_vae import VectorVAE
@@ -6,6 +9,17 @@ from abstraction.models.vector_vae import VectorVAE
 from .base import Generator
 
 SPATIAL_SIDE = 16
+
+
+def _vae_config(path, config):
+    """The vae section of the config saved next to the checkpoint by its training run, so that every bridge builds
+    the network the checkpoint was trained with; the bridge's own config when there is none."""
+    saved = Path(path).with_name("config.yaml")
+    if saved.exists():
+        section = (yaml.safe_load(saved.read_text(encoding="utf-8")) or {}).get("vae")
+        if section:
+            return {**config, "vae": section}
+    return config
 
 
 def _frozen(module, state, device):
@@ -44,6 +58,7 @@ class SpatialVAEGenerator(VAEGenerator):
     @classmethod
     def load(cls, path, config, device):
         state = torch.load(path, map_location=device, weights_only=True)
+        config = _vae_config(path, config)
         vae = _frozen(cls.build(config), state, device)
         return cls(vae, (config["vae"]["latent_channels"], SPATIAL_SIDE, SPATIAL_SIDE), float(state["latent_std"]))
 
@@ -58,5 +73,6 @@ class VectorVAEGenerator(VAEGenerator):
     @classmethod
     def load(cls, path, config, device):
         state = torch.load(path, map_location=device, weights_only=True)
+        config = _vae_config(path, config)
         vae = _frozen(cls.build(config), state, device)
         return cls(vae, (config["vae"]["latent_dim"],), 1.0)
