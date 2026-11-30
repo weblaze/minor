@@ -15,10 +15,20 @@ samples as there are test paintings); copying (share of samples whose nearest tr
 cosine above 0.9 and 0.95; the test paintings give the reference); and a sample grid. At the start the
 autoencoder's reconstructions of the test paintings give the lowest FD this generator can reach.
 
+Drawer (`--condition dinov2`, picker to drawer): the UNet is conditioned on the DINOv2 feature of the painting
+(unit length; of the mirror for mirrored latents), the space in which the pickers F1 and S2 describe what a track
+should look like (`methods/diffusion/draw.py` draws their descriptions). During training the condition is
+perturbed by Gaussian noise of norm about `cond_noise` and renormalised, so the model learns to draw near a
+description rather than to reproduce one painting, and it is replaced by the empty condition with probability
+`cond_dropout` for classifier-free guidance (`guidance`). The evaluation draws one image per test painting from
+that painting's feature: besides the scores above, the DINOv2 cosine of each image to its condition, and to the
+condition of another test painting as reference.
+
 Usage:
   python methods/diffusion/train_diffusion.py --seed 0 [--channels 128] [--batch-size 128] [--hours 9] [--amp]
   python methods/diffusion/train_diffusion.py --seed 0 --autoencoder runs/autoencoder_seed0_<time>/autoencoder.pt
-  python methods/diffusion/train_diffusion.py --smoke
+  python methods/diffusion/train_diffusion.py --seed 0 --condition dinov2 --tag drawer
+  python methods/diffusion/train_diffusion.py --smoke [--condition dinov2]
 """
 import argparse
 import copy
@@ -34,10 +44,10 @@ from torchvision.utils import save_image
 
 from abstraction.data.datasets import ImageDataset
 from abstraction.encoders.dino import DinoFeatures
+from abstraction.encoders.own_autoencoder import OwnAutoencoder
 from abstraction.encoders.sd_vae import SDVAE
 from abstraction.metrics.distribution import frechet_distance, kernel_distance
-from abstraction.models.diffusion import LatentUNet
-from abstraction.models.spatial_vae import SpatialVAE
+from abstraction.models.diffusion import LatentUNet, flow_sample
 from abstraction.utils.config import load_config
 from abstraction.utils.runlog import RunLog, set_seed
 
@@ -47,37 +57,9 @@ from train_gan import SyntheticImages, features_of  # noqa: E402
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
-class OwnAutoencoder(torch.nn.Module):
-    def __init__(self, path, device):
-        super().__init__()
-        state = torch.load(path, map_location=device, weights_only=True)
-        self.model = SpatialVAE(state["latent_channels"], state["base_channels"], state["blocks"])
-        self.model.load_state_dict(state["model"])
-        self.model.eval()
-        for p in self.model.parameters():
-            p.requires_grad = False
-
-    @torch.no_grad()
-    def encode(self, x):
-        return self.model.encode(x)[0]
-
-    def decode(self, z):
-        return self.model.decode(z).clamp(-1, 1)
-
-
 @torch.no_grad()
-def sample(model, noise, steps):
-    """Heun integration of dx/dt = v(x, t) from t = 1 (noise) to t = 0 (data) on a uniform grid."""
-    x, ts = noise, torch.linspace(1, 0, steps + 1, device=noise.device)
-    for t, t_next in zip(ts[:-1], ts[1:]):
-        v = model(x, t.expand(len(x)))
-        x_euler = x + (t_next - t) * v
-        if t_next > 0:
-            v = 0.5 * (v + model(x_euler, t_next.expand(len(x))))
-            x = x + (t_next - t) * v
-        else:
-            x = x_euler
-    return x
+def sample(model, noise, steps, cond=None, guidance=1.0):
+    return flow_sample(model, noise, steps, cond, guidance)
 
 
 def unit(x):
@@ -110,6 +92,8 @@ def main():
     parser.add_argument("--eval-every", type=int, default=None)
     parser.add_argument("--n-eval", type=int, default=None, help="overrides diffusion.n_eval_samples")
     parser.add_argument("--sample-steps", type=int, default=None, help="overrides diffusion.sample_steps (Heun steps)")
+    parser.add_argument("--condition", choices=("none", "dinov2"), default="none",
+                        help="dinov2: the drawer, conditioned on the DINOv2 feature of the painting")
     parser.add_argument("--amp", action="store_true", help="mixed precision (float16) for the UNet and the SD VAE decoder")
     parser.add_argument("--resume", default=None,
                         help="checkpoint.pt of an earlier run; continues from its step with its networks and optimiser")
@@ -136,8 +120,11 @@ def main():
         hp = {**hp, "batch_size": 16, "base_channels": 32, "blocks": 1, "sample_steps": 4}
     device = torch.device(config["system"]["device"] if torch.cuda.is_available() else "cpu")
     set_seed(seed)
-    config["run"] = {"steps": steps, "hours": args.hours, "amp": args.amp, "resume": args.resume}
-    log = RunLog(config["paths"]["runs_dir"], "diffusion" + ("_smoke" if args.smoke else ""), config, seed)
+    conditional = args.condition != "none"
+    config["run"] = {"steps": steps, "hours": args.hours, "amp": args.amp, "resume": args.resume,
+                     "condition": args.condition}
+    name = "diffusion" + ("_drawer" if conditional else "") + ("_smoke" if args.smoke else "")
+    log = RunLog(config["paths"]["runs_dir"], name, config, seed)
     amp = args.amp and device.type == "cuda"
 
     size = config["image_size"]
@@ -154,20 +141,26 @@ def main():
     else:
         autoencoder = OwnAutoencoder(hp["autoencoder"], device).to(device)
 
-    latents, train_batches = [], []
+    latents, train_batches, conds = [], [], []
     for x in DataLoader(train_set, batch_size=32):
         x = x.to(device)
         train_batches.append(x.cpu())
         latents.append(autoencoder.encode(x))
+        if conditional:
+            conds.append(features_of(dino, [x], device))
         if hp["flip"]:
             latents.append(autoencoder.encode(x.flip(3)))
+            if conditional:
+                conds.append(features_of(dino, [x.flip(3)], device))
     latents = torch.cat(latents).float()
+    conds = F.normalize(torch.from_numpy(np.concatenate(conds)), dim=1).to(device) if conditional else None
     mean, std = latents.mean(dim=(0, 2, 3), keepdim=True), latents.std(dim=(0, 2, 3), keepdim=True)
     latents = (latents - mean) / std
     latent_shape = tuple(latents.shape[1:])
     train_features = features_of(dino, train_batches, device)
     test_batches = [x for x in DataLoader(test_set, batch_size=32)]
     test_features = features_of(dino, test_batches, device)
+    test_conds = F.normalize(torch.from_numpy(test_features), dim=1).to(device) if conditional else None
 
     def decode(z):
         # the own autoencoder was trained in float32 and float16 could not be tested on the laptop; it decodes in float32
@@ -179,8 +172,9 @@ def main():
     log.log(split="reference", step=0, frechet_distance_reconstruction=frechet_distance(recon, test_features),
             twin_share_test_art=twin_share(test_features), copy_share_test_art=copy_share(test_features, train_features))
 
+    cond_dim = conds.shape[1] if conditional else 0
     model = LatentUNet(latent_shape[0], hp["base_channels"], tuple(hp["mults"]), hp["blocks"], hp["heads"],
-                       hp["dropout"]).to(device)
+                       hp["dropout"], cond_dim).to(device)
     average = copy.deepcopy(model).eval()
     for p in average.parameters():
         p.requires_grad = False
@@ -198,26 +192,40 @@ def main():
                 part.load_state_dict(state[name])
         first_step = state["step"]
 
-    def generate(noise):
+    def generate(noise, cond=None):
         with torch.autocast(device.type, enabled=amp):
-            z = sample(average, noise, hp["sample_steps"]).float()
+            z = sample(average, noise, hp["sample_steps"], cond, hp["guidance"] if cond is not None else 1.0).float()
         return decode(z)
+
+    def condition_of(i, n):
+        return test_conds[torch.arange(i, i + n, device=device) % len(test_conds)] if conditional else None
 
     def evaluate(step):
         g = torch.Generator().manual_seed(1000 + seed)
-        batches = (generate(torch.randn(min(64, n_eval - i), *latent_shape, generator=g).to(device))
+        batches = (generate(torch.randn(min(64, n_eval - i), *latent_shape, generator=g).to(device),
+                            condition_of(i, min(64, n_eval - i)))
                    for i in range(0, n_eval, 64))
         feats = features_of(dino, batches, device)
         kid, kid_std = kernel_distance(feats, test_features, subset_size=min(1000, len(feats), len(test_features)),
                                        seed=seed)
+        extra = {}
+        if conditional:
+            drawn = F.normalize(torch.from_numpy(feats), dim=1).to(device)
+            asked = condition_of(0, len(feats))
+            other = asked[torch.randperm(len(asked), generator=torch.Generator().manual_seed(seed)).to(device)]
+            extra = {"condition_cosine": float((drawn * asked).sum(1).mean()),
+                     "condition_cosine_other": float((drawn * other).sum(1).mean())}
         log.log(split="eval", step=step, frechet_distance=frechet_distance(feats, test_features),
                 kernel_distance=kid, kernel_distance_std=kid_std, twin_share=twin_share(feats[:len(test_features)]),
-                copy_share=copy_share(feats, train_features))
-        save_image(generate(fixed) * 0.5 + 0.5, log.dir / f"samples_{step:06d}.png", nrow=8)
+                copy_share=copy_share(feats, train_features), **extra)
+        save_image(generate(fixed, condition_of(0, len(fixed))) * 0.5 + 0.5, log.dir / f"samples_{step:06d}.png",
+                   nrow=8)
         torch.save({"model": average.state_dict(), "latent_shape": latent_shape, "base_channels": hp["base_channels"],
                     "mults": list(hp["mults"]), "blocks": hp["blocks"], "heads": hp["heads"],
                     "latent_mean": mean.cpu(), "latent_std": std.cpu(), "autoencoder": hp["autoencoder"],
-                    "sample_steps": hp["sample_steps"], "step": step, "seed": seed}, log.dir / "generator.pt")
+                    "sample_steps": hp["sample_steps"], "cond_dim": cond_dim, "condition": args.condition,
+                    "guidance": hp["guidance"] if conditional else 1.0, "dino": dict(config["dino"]),
+                    "step": step, "seed": seed}, log.dir / "generator.pt")
         torch.save({**{name: part.state_dict() for name, part in parts.items()}, "step": step}, log.dir / "checkpoint.pt")
 
     start, step, done = time.time(), first_step, False
@@ -229,8 +237,13 @@ def main():
             noise = torch.randn_like(x0)
             t = torch.sigmoid(torch.randn(len(x0), device=device))
             xt = (1 - t.view(-1, 1, 1, 1)) * x0 + t.view(-1, 1, 1, 1) * noise
+            c = None
+            if conditional:
+                c = conds[index]
+                c = F.normalize(c + hp["cond_noise"] * torch.randn_like(c) / c.shape[1] ** 0.5, dim=1)
+                c = c * (torch.rand(len(c), 1, device=device) >= hp["cond_dropout"])
             with torch.autocast(device.type, enabled=amp):
-                v = model(xt, t)
+                v = model(xt, t, c)
             loss = F.mse_loss(v.float(), noise - x0)
             optimiser.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()

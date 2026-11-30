@@ -18,6 +18,10 @@ diffusion:
   log_every: 100
   eval_every: 5000
   n_eval_samples: 2000
+  # drawer (--condition dinov2) only
+  cond_noise: 0.5         # norm of the Gaussian perturbation of the unit condition; cosine to the clean one ~0.9
+  cond_dropout: 0.1       # share of empty conditions, for classifier-free guidance
+  guidance: 2.0           # classifier-free guidance weight when drawing
 
 # Own autoencoder for G-Diff (methods/diffusion/train_autoencoder.py), trained on the art collection only.
 autoencoder:
