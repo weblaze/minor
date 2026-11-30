@@ -1,0 +1,29 @@
+description: >-
+  Picker to drawer and the first bridge through G-Diff. GPU 0: the drawer, G-Diff on the SD VAE conditioned on the
+  DINOv2 feature of the painting (train_diffusion.py --condition dinov2: condition noise 0.5, 10 % empty conditions,
+  guidance 2), all other settings as GPU 1 of abstraction-gen-style-diff (G-Diff on SD VAE, FD 392); seed 0, 9.5 h,
+  float16 with a float32 fallback for the remaining time. The drawer then draws the F1 and S2 descriptions on the
+  laptop (methods/diffusion/draw.py). GPU 1: S3 + structure (w 1.0) + no-repeat penalty (w_div 30) through G-Diff on
+  the SD VAE of abstraction-gen-style-diff (--generator diffusion: the mapper gives the starting noise, gradients
+  pass through 8 Heun steps; images for evaluation use the full 32), batch 32, 12000 steps or 7.5 h, seed 0, then
+  identification, S1 evaluation and fresh reader on the test split; the same S3 settings as laptop batch 17 (S3
+  through the VAEs) except the generator and the number of steps.
+name: abstraction-drawer-s3-gdiff
+branch: pipeline
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gen-style-diff"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_sdvae_seed0_20261129T191134Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+chains:
+  - - s=$SECONDS; D="python methods/diffusion/train_diffusion.py --seed 0 --condition dinov2"; $D --amp --tag drawer --hours 9.5 || $D --tag drawer32 --hours $(awk "BEGIN{print (34200-($SECONDS-$s))/3600}")
+  - - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 12000 --seed 0 --tag gdiff12 --hours 7.5
+    - s3 identify --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdiff12 --run runs/s3_train_s3_struct_gdiff12_seed0_*
+    - s1 evaluate --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdiff12 --save-images --mapper runs/s3_train_s3_struct_gdiff12_seed0_*/mapper.pt
+    - s3 second_reader --generator diffusion --vae {GDIFF}/generator.pt --run runs/s3_train_s3_struct_gdiff12_seed0_*
