@@ -1,0 +1,24 @@
+description: >-
+  Kaggle session 2 of the week of 2026-11-30 (Arunav's choice: B1 + B2). GPU 0 (B2): own autoencoder at full width,
+  128 channels, two residual blocks per level, batch 16, with the VQGAN batch-norm critic from step 10000 (the
+  spectral-norm critic of laptop batch 15 never learned; laptop check batch 16: the fixed critic learns), seed 0,
+  9.5 h; target: reconstruction FD below 146 (batch 15, 64 channels) and towards 84 (SD VAE). GPU 1 (B1): G-Diff on
+  the own autoencoder of batch 15 as it is (reconstruction FD 146), all settings as GPU 1 of
+  abstraction-gen-style-diff (G-Diff on SD VAE, FD 392 at step 163150) except the autoencoder, which decodes in
+  float32; seed 0, 9.5 h. Both runs use float16 with a float32 fallback for the remaining time if a run stops on a
+  non-finite loss (float16 cannot be tested on the laptop GPU).
+name: abstraction-aefull-diff-ownae
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+inputs:
+  ART_ZIP: abstract_art.zip
+  AE: autoencoder.pt
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+chains:
+  - - s=$SECONDS; A="python methods/diffusion/train_autoencoder.py --seed 0 --channels 128 --batch-size 16"; $A --amp --tag c128 --hours 9.5 || $A --tag c128fp32 --hours $(awk "BEGIN{print (34200-($SECONDS-$s))/3600}")
+  - - s=$SECONDS; D="python methods/diffusion/train_diffusion.py --seed 0 --autoencoder {AE}"; $D --amp --tag ownae --hours 9.5 || $D --tag ownae32 --hours $(awk "BEGIN{print (34200-($SECONDS-$s))/3600}")
