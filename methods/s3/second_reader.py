@@ -10,6 +10,11 @@ trained by InfoNCE on the training tracks only, on frozen features of one image 
 The reader with the lowest validation loss is scored on the test tracks as methods/s3/identify.py
 (top1, top10, median rank, bits; chance 1/789).
 
+Where the code sits (optional, both applied to every image before the encoder, training and test alike):
+  --occlude f   the central square of side f (fraction of the image side) is filled with the image's mean colour
+  --blur s      Gaussian blur with standard deviation s pixels, which removes small marks and keeps palette and layout
+If the reader falls to chance under occlusion or blur, the track is carried by a small symbol, not the whole image.
+
 Usage:
   python methods/s3/second_reader.py --vae <gan run>/generator.pt --run runs/<s3 run> [--encoders dino_v1 dinov2]
 """
@@ -72,12 +77,27 @@ def train_reader(features, codes, config, device, seed, steps):
     return reader.eval(), best
 
 
+def alter(images, occlude, blur):
+    if occlude:
+        side = images.shape[-1]
+        size = round(side * occlude)
+        start = (side - size) // 2
+        images = images.clone()
+        images[..., start:start + size, start:start + size] = images.mean(dim=(2, 3), keepdim=True)
+    if blur:
+        from torchvision.transforms.functional import gaussian_blur
+        images = gaussian_blur(images, 2 * int(3 * blur) + 1, blur)
+    return images
+
+
 def main():
     parser = base_parser(__doc__)
     parser.add_argument("--vae", required=True)
     parser.add_argument("--run", required=True)
     parser.add_argument("--encoders", nargs="+", default=["dino_v1", "dinov2"])
     parser.add_argument("--steps", type=int, default=3000)
+    parser.add_argument("--occlude", type=float, default=0.0)
+    parser.add_argument("--blur", type=float, default=0.0)
     args = parser.parse_args()
     config, device = setup(args)
     seed = config["system"]["seed"]
@@ -85,8 +105,11 @@ def main():
     run = Path(args.run)
     state = torch.load(run / "mapper.pt", map_location=device, weights_only=True)
     config["audio_code"]["variant"] = state.get("code") or state["code_transform"]["variant"]
-    config["run"] = {"s3_run": str(run), "variant": state["variant"], "encoders": args.encoders}
-    log = RunLog(config["paths"]["runs_dir"], run_name(f"second_reader_{state['variant']}", args.smoke), config, seed)
+    config["run"] = {"s3_run": str(run), "variant": state["variant"], "encoders": args.encoders,
+                     "occlude": args.occlude, "blur": args.blur}
+    probe = (f"_occ{args.occlude:g}" if args.occlude else "") + (f"_blur{args.blur:g}" if args.blur else "")
+    log = RunLog(config["paths"]["runs_dir"], run_name(f"second_reader_{state['variant']}{probe}", args.smoke), config,
+                 seed)
 
     generator = load_generator(args.generator, args.vae, config, device)
     mapper = build_mapper(config, generator).to(device).eval()
@@ -105,7 +128,7 @@ def main():
                 for start in range(0, len(x), 32):
                     images, _ = generate(mapper, generator, torch.from_numpy(x[start:start + 32]).to(device),
                                          code_mean, code_std)
-                    out.append(encoder(images).float())
+                    out.append(encoder(alter(images, args.occlude, args.blur)).float())
                 features[split] = torch.cat(out)
         mean, std = features["train"].mean(0), features["train"].std(0) + 1e-6
         features = {k: (v - mean) / std for k, v in features.items()}
