@@ -132,15 +132,15 @@ def main():
     def losses(codes, split, generator, permute=None, twin=None):
         mu, logvar, real_features = art[split]
         index = torch.randint(mu.shape[0], (hp["real_batch_size"],), generator=generator).to(device)
-        noise = torch.randn(len(index), mu.shape[1], generator=generator).to(device)
-        real_latents = mu[index] + (0.5 * logvar[index]).exp() * noise
+        noise = torch.randn(len(index), *mu.shape[1:], generator=generator).to(device)
+        real_latents = (mu[index] + (0.5 * logvar[index]).exp() * noise).flatten(1)
         images, z = generate(mapper, image_generator, codes, code_mean, code_std)
         features = dino(images)
         source = codes if permute is None else codes[permute]
         d_audio, d_image = pairwise_distances(source), pairwise_distances(features)
         terms = {
             "feat": sliced_wasserstein(features, real_features[index], hp["swd_projections"]),
-            "lat": sliced_wasserstein(z, real_latents, hp["swd_projections"]),
+            "lat": sliced_wasserstein(z.flatten(1), real_latents, hp["swd_projections"]),
             "global": distance_correlation_loss(d_audio, d_image),
             "local": neighbour_kl_loss(d_audio, d_image, hp["local_temperature"]),
         }
