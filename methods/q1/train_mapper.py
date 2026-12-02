@@ -32,6 +32,7 @@ Usage:
 """
 import importlib.util
 import math
+import time
 from pathlib import Path
 
 import torch
@@ -43,6 +44,7 @@ from abstraction.losses.structure import distance_correlation_loss, neighbour_kl
 from abstraction.pipeline.cli import setup
 from abstraction.pipeline.data import art_dataset, load_layers, sample_windows
 from abstraction.pipeline.features import build_dino, features_of_dataset
+from abstraction.utils.resume import load_checkpoint, save_checkpoint
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import base_parser, build_mapper, code_statistics, encode_images, gate_passed, generate, run_name
@@ -72,6 +74,10 @@ def main():
     parser.add_argument("--w-div", type=float, default=0.0, help="repetition penalty (s3 common.TwinPenalty)")
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
+    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
+    parser.add_argument("--checkpoint-every", type=int, default=None,
+                        help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     args = parser.parse_args()
     config, device = setup(args)
     hp = config["mapper"]
@@ -88,7 +94,8 @@ def main():
     set_seed(seed)
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "steps": steps, "weights": weights,
                      "gate_passed": gate, "ignore_gate": args.ignore_gate, "generator": args.generator,
-                     "batch": args.batch, "w_div": args.w_div, "div_margin": args.div_margin, "div_bank": args.div_bank}
+                     "batch": args.batch, "w_div": args.w_div, "div_margin": args.div_margin, "div_bank": args.div_bank,
+                     "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], run_name(f"mapper_{args.variant}", args.smoke), config, seed)
 
     image_generator = load_generator(args.generator, args.vae, config, device)
@@ -154,7 +161,22 @@ def main():
         mapper.train()
         return totals
 
-    for step in range(steps):
+    modules = {"mapper": mapper}
+
+    def save(at):
+        save_checkpoint(log.dir / "checkpoint.pt", at, modules, optimiser, scheduler, {"sampler": sampler},
+                        twin_bank=twin.bank if twin is not None else None)
+
+    start = 0
+    if args.resume:
+        start, extra = load_checkpoint(args.resume, modules, optimiser, scheduler, {"sampler": sampler}, device)
+        if twin is not None:
+            twin.bank = extra["twin_bank"]
+        print(f"resumed from {args.resume} at step {start}", flush=True)
+    every = args.checkpoint_every or hp["val_every"]
+    started = time.time()
+    step = start - 1
+    for step in range(start, steps):
         codes = sample_windows(train_codes, batch_size, sampler)
         permute = torch.randperm(codes.shape[0], generator=sampler).to(device) if shuffle else None
         terms = losses(codes, "train", sampler, permute, twin)
@@ -173,10 +195,16 @@ def main():
             log.log(split="train", step=step, loss=loss, **{f"l_{term}": terms[term] for term in TERMS}, **extra)
         if (step + 1) % hp["val_every"] == 0 or step + 1 == steps:
             log.log(split="val", step=step + 1, **{f"l_{term}": value for term, value in validate().items()})
+        if (step + 1) % every == 0:
+            save(step + 1)
+        if args.hours and time.time() - started > args.hours * 3600:
+            print(f"time limit reached at step {step + 1}", flush=True)
+            break
 
+    save(step + 1)
     torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "code_transform": transform_to_state(transform), "variant": args.variant, "seed": seed,
-                "steps": steps}, log.dir / "mapper.pt")
+                "steps": step + 1}, log.dir / "mapper.pt")
     print(f"run directory: {log.dir}")
 
 

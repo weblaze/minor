@@ -111,7 +111,7 @@ class LatentUNet(nn.Module):
         return self.out(h)
 
 
-def flow_sample(model, noise, steps, cond=None, guidance=1.0):
+def flow_sample(model, noise, steps, cond=None, guidance=1.0, t_start=1.0):
     """Heun integration of dx/dt = v(x, t) from t = 1 (noise) to t = 0 (data) on a uniform grid; 2 * steps - 1
     network evaluations. Differentiable in `noise`. With a condition and guidance w != 1 the velocity is
     v(x, t, empty) + w (v(x, t, cond) - v(x, t, empty)) (classifier-free guidance, Ho and Salimans 2022)."""
@@ -122,7 +122,7 @@ def flow_sample(model, noise, steps, cond=None, guidance=1.0):
         v_cond, v_empty = model(torch.cat([x, x]), torch.cat([t, t]), torch.cat([cond, torch.zeros_like(cond)])).chunk(2)
         return v_empty + guidance * (v_cond - v_empty)
 
-    x, ts = noise, torch.linspace(1, 0, steps + 1, device=noise.device)
+    x, ts = noise, torch.linspace(t_start, 0, steps + 1, device=noise.device)
     for t, t_next in zip(ts[:-1], ts[1:]):
         v = velocity(x, t)
         x_euler = x + (t_next - t) * v

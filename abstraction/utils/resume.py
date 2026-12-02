@@ -1,0 +1,47 @@
+"""Checkpoints that let a bridge run continue exactly where it stopped (another Kaggle session, or the laptop).
+
+A checkpoint holds the step, the state of every module, optimiser and scheduler, the sampling generators of the
+run and the global random states (Python, NumPy, torch CPU and CUDA), plus run-specific extras. Resuming restores
+all of it, so the continued run draws the same batches and noise as an uninterrupted one (up to nondeterministic
+GPU kernels). Written atomically: a run killed while saving keeps the previous checkpoint.
+"""
+import os
+import random
+from pathlib import Path
+
+import numpy as np
+import torch
+
+
+def save_checkpoint(path, step, modules, optimiser, scheduler, generators, **extra):
+    state = {
+        "step": step,
+        "modules": {name: m.state_dict() for name, m in modules.items()},
+        "optimiser": optimiser.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        "generators": {name: g.get_state() for name, g in generators.items()},
+        "rng": {"python": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []},
+        "extra": extra,
+    }
+    path = Path(path)
+    tmp = path.with_suffix(".tmp")
+    torch.save(state, tmp)
+    os.replace(tmp, path)
+
+
+def load_checkpoint(path, modules, optimiser, scheduler, generators, device):
+    """Restores everything in place; returns (step, extra)."""
+    state = torch.load(path, map_location=device, weights_only=False)
+    for name, m in modules.items():
+        m.load_state_dict(state["modules"][name])
+    optimiser.load_state_dict(state["optimiser"])
+    scheduler.load_state_dict(state["scheduler"])
+    for name, g in generators.items():
+        g.set_state(state["generators"][name].cpu())
+    random.setstate(state["rng"]["python"])
+    np.random.set_state(state["rng"]["numpy"])
+    torch.set_rng_state(state["rng"]["torch"].cpu())
+    if state["rng"]["cuda"] and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all([s.cpu() for s in state["rng"]["cuda"]][:torch.cuda.device_count()])
+    return state["step"], state["extra"]
