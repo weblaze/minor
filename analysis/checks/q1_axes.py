@@ -5,7 +5,7 @@ paintings (DINOv2 CLS), the convention of methods/f1/orientation.py. For each ru
 audio scores with image scores per axis. For the three q1 seeds: Pearson r between image distance matrices,
 mean same-track and other-track cosine similarity.
 
-Usage: python analysis/paper1/q1_axes.py [--kaggle ../../minor/runs/kaggle]
+Usage: python analysis/checks/q1_axes.py [--kaggle ../../minor/runs/kaggle]
 """
 import argparse
 import itertools
@@ -19,7 +19,7 @@ from abstraction.data.splits import split_of
 from abstraction.utils.config import load_config
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--kaggle", default="../../minor/runs/kaggle")
-parser.add_argument("--out", default="runs/paper1_q1_axes.json")
+parser.add_argument("--out", default="runs/q1_axes.json")
 args = parser.parse_args()
 K = Path(args.kaggle)
 result = {}

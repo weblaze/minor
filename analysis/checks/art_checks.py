@@ -6,7 +6,7 @@
    (n = 789, the number of test tracks) against the test paintings, over several draws. S2 assigns 789
    distinct training paintings, so its FD is read against this value, not against all 4666 (FD 113.3).
 
-Usage: python analysis/paper1/art_checks.py [--draws 20] [--out runs/paper1_art_checks.json]
+Usage: python analysis/checks/art_checks.py [--draws 20] [--out runs/art_checks.json]
 """
 import argparse
 import json
@@ -24,7 +24,7 @@ def main():
     parser.add_argument("--config", default="methods/f1/config.yaml")
     parser.add_argument("--draws", type=int, default=20)
     parser.add_argument("--n", type=int, default=789)
-    parser.add_argument("--out", default="runs/paper1_art_checks.json")
+    parser.add_argument("--out", default="runs/art_checks.json")
     args = parser.parse_args()
     config = load_config(Path(args.config))
     with np.load(Path(config["paths"]["dino_art_features"]) / f"cls_{config['dino']['size']}.npz") as d:

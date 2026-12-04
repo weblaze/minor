@@ -1,0 +1,28 @@
+description: >-
+  Kaggle week of 2026-12-04, session 2 of the diffusion grid (Arunav 2026-12-05: fetch session 1 and resume at
+  once). Continues both runs of abstraction-gdiff-grid-s1 from their checkpoint.pt with the flags of session 1:
+  GPU 0 S3 + structure + no-repeat 30 through G-Diff on the own autoencoder from step 6780 of 48000 (4.9 s per
+  step in session 1); GPU 1 Q1 mean code w_div 30 through the same G-Diff from step 7032 of 24000. 9.25 h each,
+  checkpoint every 500 steps. The device check is not repeated (session 1: identical images, gradient difference
+  2e-8, two GPUs 1.2 times faster than one), so each chain keeps one GPU.
+name: abstraction-gdiff-grid-s2
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-gdiff-grid-s1"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  S3RUN: s3_train_s3_struct_gdo48_seed0_20261204T124638Z
+  Q1RUN: q1_mapper_q1_gdoq1d30_seed0_20261204T124638Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+chains:
+  - - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdo48 --hours 9.25 --checkpoint-every 500 --resume {S3RUN}/checkpoint.pt
+  - - q1 train_mapper --generator diffusion --vae {GDIFF}/generator.pt --ignore-gate --variant q1 --code mean --seed 0 --tag gdoq1d30 --batch 32 --steps 24000 --w-div 30 --hours 9.25 --checkpoint-every 500 --resume {Q1RUN}/checkpoint.pt
