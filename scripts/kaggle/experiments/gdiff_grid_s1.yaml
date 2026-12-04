@@ -1,0 +1,28 @@
+description: >-
+  Kaggle week of 2026-12-04, session 1 (Arunav 2026-12-04: diffusion grid first). Setup: check of the G-Diff plug-in
+  spread over both GPUs against one GPU (same images and gradients, seconds per batch of 32; methods/diffusion/
+  check_devices.py), about 5 min, not fatal. GPU 0: S3 + structure (w 1.0) + no-repeat penalty (w_div 30) through
+  G-Diff on the own autoencoder (abstraction-aefull-diff-ownae GPU 1, FD 396; --generator diffusion: gradients through
+  8 Heun steps, evaluation images with the full 32), batch 32, 48000 steps as the best G-GAN run, seed 0; 9.25 h this
+  session, checkpoint every 500 steps, resumed in the next sessions; evaluation once finished. GPU 1: Q1 (mean code,
+  --ignore-gate, w_div 30) through the same G-Diff, batch 32, 24000 steps as batch 10 (Q1 + G-GAN), seed 0; 9.25 h,
+  checkpoint every 500 steps, resumed next session. Each chain sees one GPU, so the plug-in decodes on that GPU.
+name: abstraction-gdiff-grid-s1
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+  - python methods/diffusion/check_devices.py --generator-path {GDIFF}/generator.pt --batch 32 || echo "check_devices failed"
+chains:
+  - - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdo48 --hours 9.25 --checkpoint-every 500
+  - - q1 train_mapper --generator diffusion --vae {GDIFF}/generator.pt --ignore-gate --variant q1 --code mean --seed 0 --tag gdoq1d30 --batch 32 --steps 24000 --w-div 30 --hours 9.25 --checkpoint-every 500
