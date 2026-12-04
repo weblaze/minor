@@ -22,6 +22,7 @@ Usage:
   python methods/s1/train_mapper.py --vae runs/<vae run>/vae.pt --variant s1 --seed 0
 """
 import math
+import time
 
 import torch
 import torch.nn.functional as F
@@ -33,6 +34,7 @@ from abstraction.models.mapper import Mapper
 from abstraction.pipeline.cli import setup
 from abstraction.pipeline.data import art_dataset, sample_windows
 from abstraction.pipeline.features import build_dino
+from abstraction.utils.resume import load_checkpoint, save_checkpoint
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import base_parser, build_mapper, code_dim, encode_images, generate, latent_dim, run_name
@@ -52,6 +54,10 @@ def main():
     parser.add_argument("--variant", choices=sorted(VARIANTS), default="s1")
     parser.add_argument("--lambda-struct", type=float, default=None)
     parser.add_argument("--steps", type=int, default=None)
+    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
+    parser.add_argument("--checkpoint-every", type=int, default=None,
+                        help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     args = parser.parse_args()
     config, device = setup(args)
     hp = config["mapper"]
@@ -62,7 +68,7 @@ def main():
     use_struct, use_cycle, shuffle = VARIANTS[args.variant]
     set_seed(seed)
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "steps": steps,
-                     "code": config["audio_code"]["variant"], "generator": args.generator}
+                     "code": config["audio_code"]["variant"], "generator": args.generator, "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], run_name(f"mapper_{args.variant}", args.smoke), config, seed)
 
     generator = load_generator(args.generator, args.vae, config, device)
@@ -129,7 +135,21 @@ def main():
         mapper.train()
         return (totals / n_batches).tolist()
 
-    for step in range(steps):
+    modules = {"mapper": mapper} | ({"inverse": inverse} if use_cycle else {})
+
+    def save(at):
+        save_checkpoint(log.dir / "checkpoint.pt", at, modules, optimiser, scheduler, {"sampler": sampler},
+                        scaler=scaler.state_dict())
+
+    start = 0
+    if args.resume:
+        start, extra = load_checkpoint(args.resume, modules, optimiser, scheduler, {"sampler": sampler}, device)
+        scaler.load_state_dict(extra["scaler"])
+        print(f"resumed from {args.resume} at step {start}", flush=True)
+    every = args.checkpoint_every or hp["val_every"]
+    started = time.time()
+    step = start - 1
+    for step in range(start, steps):
         codes = sample_windows(train_codes, batch_size, sampler)
         index = torch.randint(real.shape[0], (hp["real_batch_size"],), generator=sampler)
         permute = torch.randperm(codes.shape[0], generator=sampler).to(device)
@@ -151,9 +171,15 @@ def main():
         if (step + 1) % hp["val_every"] == 0 or step + 1 == steps:
             v_dist, v_struct, v_cycle = validate()
             log.log(split="val", step=step + 1, l_dist=v_dist, l_struct=v_struct, l_cycle=v_cycle)
+        if (step + 1) % every == 0:
+            save(step + 1)
+        if args.hours and time.time() - started > args.hours * 3600:
+            print(f"time limit reached at step {step + 1}", flush=True)
+            break
 
+    save(step + 1)
     torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
-                "variant": args.variant, "seed": seed, "steps": steps,
+                "variant": args.variant, "seed": seed, "steps": step + 1,
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
     print(f"run directory: {log.dir}")
 

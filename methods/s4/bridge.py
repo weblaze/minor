@@ -40,6 +40,7 @@ from abstraction.models.mapper import Mapper
 from abstraction.pipeline.cli import setup
 from abstraction.pipeline.data import art_dataset
 from abstraction.pipeline.features import build_dino, features_of_dataset
+from abstraction.utils.resume import load_checkpoint, save_checkpoint
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import aligned_codes, base_parser, cav_inputs, image_centre, run_name
@@ -58,7 +59,10 @@ def main():
     parser.add_argument("--variant", choices=("s4", "shuffled", "q1_anchor"), default="s4")
     parser.add_argument("--w-av", type=float, default=None, help="q1_anchor: weight of L_av; overrides bridge.w_av")
     parser.add_argument("--steps", type=int, default=None)
-    parser.add_argument("--hours", type=float, default=None)
+    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
+    parser.add_argument("--checkpoint-every", type=int, default=None,
+                        help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     parser.add_argument("--batch-size", type=int, default=None, help="overrides mapper.batch_size")
     args = parser.parse_args()
     config, device = setup(args)
@@ -76,7 +80,8 @@ def main():
     weights = ({"av": bridge["w_av"], **{k: bridge["q1"][f"w_{k}"] for k in ("lat", "feat", "global", "local")}}
                if anchor else {"av": 1.0, "lat": bridge["w_lat"], "feat": bridge["w_feat"]})
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "steps": steps, "code": bridge["code"],
-                     "generator": args.generator, "embeddings": embeddings, "weights": weights}
+                     "generator": args.generator, "embeddings": embeddings, "weights": weights,
+                     "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], run_name(f"bridge_{args.variant}", args.smoke), config, seed)
 
     generator = load_generator(args.generator, args.vae, config, device)
@@ -104,7 +109,6 @@ def main():
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, lambda s: 0.5 * (1 + math.cos(math.pi * s / steps)))
     batch_size = min(hp["batch_size"], train_codes.shape[0])
     sampler = torch.Generator().manual_seed(seed)
-    started = time.time()
 
     def batch(codes, audio, g):
         tracks = torch.randperm(codes.shape[0], generator=g)[:batch_size].to(device)
@@ -146,8 +150,19 @@ def main():
         mapper.train()
         return sums
 
-    step = 0
-    for step in range(steps):
+    modules = {"mapper": mapper}
+
+    def save(at):
+        save_checkpoint(log.dir / "checkpoint.pt", at, modules, optimiser, scheduler, {"sampler": sampler})
+
+    start = 0
+    if args.resume:
+        start, _ = load_checkpoint(args.resume, modules, optimiser, scheduler, {"sampler": sampler}, device)
+        print(f"resumed from {args.resume} at step {start}", flush=True)
+    every = args.checkpoint_every or hp["val_every"]
+    started = time.time()
+    step = start - 1
+    for step in range(start, steps):
         codes, audio = batch(train_codes, train_audio, sampler)
         permute = torch.randperm(len(codes), generator=sampler).to(device) if args.variant == "shuffled" else None
         terms, top1 = losses(codes, audio, sampler, permute)
@@ -161,10 +176,13 @@ def main():
             log.log(split="train", step=step, loss=loss, top1=top1, **{f"l_{k}": v for k, v in terms.items()})
         if (step + 1) % hp["val_every"] == 0 or step + 1 == steps:
             log.log(split="val", step=step + 1, **validate())
+        if (step + 1) % every == 0:
+            save(step + 1)
         if args.hours and time.time() - started > args.hours * 3600:
             print(f"time limit reached at step {step + 1}", flush=True)
             break
 
+    save(step + 1)
     torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "variant": args.variant, "seed": seed, "steps": step + 1, "code": bridge["code"],
                 "centre_audio": centre_a.cpu(), "centre_image": centre_v.cpu()}, log.dir / "mapper.pt")
