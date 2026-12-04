@@ -5,7 +5,7 @@ Research code for music-to-abstract-image generation under two constraints:
 1. No text at any point in training (no captions, no text-supervised encoders such as CLAP or CLIP).
 2. No paired data and no human labels as a training signal. Human judgement is used for evaluation only.
 
-## Status (2026-11-27)
+## Status (2026-12-04)
 
 The `main` branch holds the cleaned code base and no trained model. Since 2026-11-16 all methods are developed together on the branch [`pipeline`](https://github.com/weblaze/minor/tree/pipeline). Every run on real data, including runs with negative outcomes, is recorded in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md).
 
@@ -14,7 +14,7 @@ Data: FMA-small (8,000 music clips of 30 s) and about 5,800 abstract paintings f
 | Phase | State |
 |---|---|
 | 1: structure transfer with a VAE and with retrieval of real paintings (S0, S1, Q1, F1, S2) | Experiments complete; write-up in progress |
-| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; other generator families are being tried now |
+| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; every bridge is being run through VAE and diffusion generators |
 | 2.5 and 3: orientation, clusters, time, human-made signals | Orientation and cluster alignment partly tested; the rest not started |
 
 Since 2026-11-22 a candidate system must draw its image. Methods that pick an existing painting are kept as references and teachers, not as candidates.
@@ -40,6 +40,8 @@ From one or two seeds, or from a single check:
 - Longer training improves structure up to a point; beyond it the images adapt to the reader they were trained with rather than carrying more of the music.
 - Matching the shape of the music collection to the shape of the art collection, without any training, gives strong structure.
 - How much of the measured structure is specific to the image encoder used to measure it is not settled.
+- A drawn image carries its track as a whole (palette, layout, texture), not through a small symbol: hiding the centre of the image or blurring fine detail leaves identification unchanged.
+- Refining drawn images with a diffusion model, in the form tried, made structure, closeness to art and variety all worse.
 
 ## Not yet shown
 
