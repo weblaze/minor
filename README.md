@@ -5,7 +5,7 @@ Research code for music-to-abstract-image generation under two constraints:
 1. No text at any point in training (no captions, no text-supervised encoders such as CLAP or CLIP).
 2. No paired data and no human labels as a training signal. Human judgement is used for evaluation only.
 
-## Status (2026-12-04)
+## Status (2026-12-05)
 
 The `main` branch holds the cleaned code base and no trained model. Since 2026-11-16 all methods are developed together on the branch [`pipeline`](https://github.com/weblaze/minor/tree/pipeline). Every run on real data, including runs with negative outcomes, is recorded in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md).
 
@@ -14,7 +14,7 @@ Data: FMA-small (8,000 music clips of 30 s) and about 5,800 abstract paintings f
 | Phase | State |
 |---|---|
 | 1: structure transfer with a VAE and with retrieval of real paintings (S0, S1, Q1, F1, S2) | Experiments complete; write-up in progress |
-| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; every bridge is being run through VAE and diffusion generators |
+| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; a diffusion generator (G-Diff) is built; every bridge is being run through VAE, GAN and diffusion generators and the results compared |
 | 2.5 and 3: orientation, clusters, time, human-made signals | Orientation and cluster alignment partly tested; the rest not started |
 
 Since 2026-11-22 a candidate system must draw its image. Methods that pick an existing painting are kept as references and teachers, not as candidates.
@@ -28,7 +28,7 @@ The findings below held across seeds or were far larger than their controls. All
 - The leading contrast of the music (roughly acoustic against electronic and high-energy) aligns with the leading contrast of the art collection in every seed. Which way round it aligns is not fixed by distance matching alone.
 - The choice of audio representation changes the outcome more than the choice of method.
 - Faithfulness to the music's structure and closeness to real art trade off against each other. Picking existing paintings is limited by how sparsely a finite collection covers the space.
-- Every system that draws through the current GAN produces many more near-identical images than real art contains. A repetition penalty reduces this but does not close the gap; it is the main open problem of the generator stage.
+- Every system that draws through the GAN or VAE generators produces more near-identical images than real art contains. A repetition penalty reduces this but does not close the gap; it is the main open problem of the generator stage.
 - Some routes do not work: a drawing network trained to reproduce the generator settings of a chosen image, grouping both collections into clusters before matching them, and a video-trained audio-visual model used on its own as the bridge.
 - Generation is deterministic: the same audio always gives the same image.
 
@@ -42,10 +42,13 @@ From one or two seeds, or from a single check:
 - How much of the measured structure is specific to the image encoder used to measure it is not settled.
 - A drawn image carries its track as a whole (palette, layout, texture), not through a small symbol: hiding the centre of the image or blurring fine detail leaves identification unchanged.
 - Refining drawn images with a diffusion model, in the form tried, made structure, closeness to art and variety all worse.
+- Among the systems that draw their image, there is no single leader. Drawing through the GAN gives the most art-like images and less repetition, but keeps less of the music; drawing through the VAE keeps far more of the music but gives blob-like images and more repetition.
+- The diffusion generator, trained on its own, gives the most painting-like samples of the generators tried and does not copy training paintings. Driving it with the bridges is under way.
 
 ## Not yet shown
 
-- Whether people perceive the correspondence. A small pilot (4 judges) was too small to detect it either way.
+- Whether people perceive the correspondence. A small pilot (five judges, one of them an author) was too small to detect it either way.
+- Which drawing system is best. No system has yet been judged by people against the others.
 - Whether the images read as art. The best drawing systems are judged "partly" so far.
 - Whether the mapping carries more than energy and genre.
 
@@ -56,11 +59,11 @@ audio track -> middle 30 s -> three windows of 10 s
             -> MERT-v1-95M (frozen, trained without text) -> 13 layers x 768 values per window
             -> audio code (mean, standardised or whitened combination of the layers)
 audio code  -> mapping network (the only trained part of a bridge)
-            -> image latent  -> generator (VAE or GAN) -> image   (S1, Q1)
+            -> image latent  -> generator (VAE, GAN or diffusion) -> image   (S1, Q1)
             -> image feature -> nearest real painting             (F1)
 audio codes + art features -> shape matching, no training -> painting per track   (S2)
 audio track + painting -> CAV-MAE (frozen, pretrained on video) -> similarity      (S4)
-audio code  -> mapping network -> GAN -> image; a reader learns to name the track from the image   (S3)
+audio code  -> mapping network -> generator -> image; a reader learns to name the track from the image   (S3)
 image       -> DINOv2 ViT-S/14 (frozen, trained without text) -> feature used for training and evaluation
 ```
 
@@ -89,14 +92,20 @@ The meaning of every identifier is in [docs/roadmap.md on `base`](https://github
 |---|---|---|
 | [docs/roadmap.md](https://github.com/weblaze/minor/blob/base/docs/roadmap.md) | `base` | Phases, identifiers of bridges, generators and tests |
 | [docs/run_log.md](https://github.com/weblaze/minor/blob/base/docs/run_log.md) | `base` | Every run on real data: job, commit, hardware, results, deviations, negative results |
-| [docs/results.md](https://github.com/weblaze/minor/blob/base/docs/results.md) | `base` | One generated table of all evaluated runs of all methods |
+| [docs/results.md](https://github.com/weblaze/minor/blob/base/docs/results.md) | `base` | Generated table of the evaluated phase 1 runs |
+| [docs/triage.md](https://github.com/weblaze/minor/blob/base/docs/triage.md) | `base` | Verdict on every method tried: contender, reference, component, parked or dead end (as of 2026-11-24) |
+| [docs/combinations.md](https://github.com/weblaze/minor/blob/base/docs/combinations.md) | `base` | Analysis of chains of treatments and their cost (2026-11-24) |
+| [docs/generator_options.md](https://github.com/weblaze/minor/blob/base/docs/generator_options.md) | `base` | Survey of text-free generator options: GAN successors, diffusion and others (2026-11-24) |
+| [docs/learnability_test.md](https://github.com/weblaze/minor/blob/base/docs/learnability_test.md) | `base` | Proposed human learnability test; not approved or built |
 | [methods/s1/README.md](https://github.com/weblaze/minor/blob/s1-structure/methods/s1/README.md) | `s1-structure` | S1: method, variants, hypotheses, protocol |
 | [methods/q1/README.md](https://github.com/weblaze/minor/blob/q1-structure/methods/q1/README.md) | `q1-structure` | Q1: method, diagnostics, gate, baselines, protocol |
 | [methods/f1/README.md](https://github.com/weblaze/minor/blob/f1-feature/methods/f1/README.md) | `f1-feature` | F1: method, staged diagnosis, experiment grid |
 | [docs/pipeline.md](https://github.com/weblaze/minor/blob/pipeline/docs/pipeline.md) | `pipeline` | Code layout, running a stage, adding an audio code, bridge, generator or evaluation, Kaggle jobs, regression check |
 | [methods/gan/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/gan/README.md) | `pipeline` | G-GAN: architecture, regularisers, training |
+| [methods/diffusion/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/diffusion/README.md) | `pipeline` | G-Diff: own autoencoder, flow-matching training, drawing and device checks |
+| [methods/s3/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s3/README.md) | `pipeline` | S3: speaker and reader, self-invented visual language |
 | [methods/s2/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s2/README.md) | `pipeline` | S2: blind matching by Gromov-Wasserstein |
-| [methods/s4/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s4/README.md) | `pipeline` | S4: CAV-MAE probe and the D-S4 orientation test |
+| [methods/s4/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s4/README.md) | `pipeline` | S4: CAV-MAE probe, the D-S4 orientation test and the S4 bridge |
 | [scripts/kaggle/README.md](https://github.com/weblaze/minor/blob/base/scripts/kaggle/README.md) | `base` | Job runner for free GPU sessions |
 | [CHANGELOG.md](CHANGELOG.md) | `main` | Versions and additions per branch |
 
@@ -139,8 +148,8 @@ All methods are developed on one branch since 2026-11-16; the earlier method bra
 
 | Branch | Content |
 |---|---|
-| `pipeline` | Working branch: every method below plus S2, S4 and G-GAN, the shared front end, the judging material |
-| `base` | Shared data loading, frozen encoders (MERT, DINOv2), evaluation, logging; the run log, roadmap and paper draft |
+| `pipeline` | Working branch: every method below plus S2, S3, S4, G-GAN and G-Diff, the shared front end, the judging material |
+| `base` | Shared data loading, frozen encoders (MERT, DINOv2), evaluation, logging; the run log, roadmap and analysis documents |
 | `s1-structure` | S1: a mapping trained so that pairwise distances between songs match pairwise distances between generated images |
 | `q1-structure` | Q1: S1 with a vector-latent generator, a feature-space realism term, a local structure term and pre-training diagnostics |
 | `f1-feature` | F1: a mapping from audio codes to DINOv2 image features with nearest-painting retrieval and no image decoder; used to locate where structure is lost |
@@ -148,7 +157,7 @@ All methods are developed on one branch since 2026-11-16; the earlier method bra
 
 ## Versioning
 
-Releases of `main` are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md)). Snapshots of a method branch are tagged `<method>-vX.Y.Z` (`base-`, `s1-`, `q1-`, `f1-`) and published as pre-releases; each run in the run log names the commit it was made from.
+Releases of `main` are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md)). Snapshots of a method branch are tagged `<method>-vX.Y.Z` (`base-`, `s1-`, `q1-`, `f1-`) and published as pre-releases. Tags `v0.5.0` to `v0.9.1` mark stages of the working branch `pipeline` (phase 1 complete, G-GAN, S2/S3/S4, G-Diff); their tag messages list the content. Each run in the run log names the commit it was made from.
 
 ## Setup
 
