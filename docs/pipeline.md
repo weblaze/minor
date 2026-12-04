@@ -7,15 +7,17 @@ How the code is laid out, how a stage is run, how a new part is added, how an ex
 ```
 abstraction/                 shared package (pip install -e .)
   data/codes.py              audio-code transforms over MERT layers: mean, standardised, whitened, layer subsets
-  encoders/                  frozen MERT, DINOv2 and CAV-MAE (S4)
-  generators/                image generators behind one interface: spatial_vae (S1), vector_vae (Q1), gan (G-GAN)
+  encoders/                  frozen MERT, DINOv2, CAV-MAE (S4), SD VAE and own autoencoder (G-Diff)
+  generators/                image generators behind one interface: spatial_vae (S1), vector_vae (Q1), gan (G-GAN),
+                             diffusion (G-Diff, diffusion.py), refined (base generator + G-Diff refinement, refine.py)
   pipeline/                  front matter shared by the methods
     cli.py                   parser (--config --seed --tag --code --smoke), config setup, run names
     data.py                  MERT layers and splits, codes_of, art datasets, synthetic smoke data, window sampling
     features.py              DINOv2 builder, features of a dataset
     scores.py                structure and distribution scores, genre leakage
-  losses/, metrics/, models/, utils/
-methods/<method>/            one folder per bridge: common.py (method-specific helpers), stage scripts, config.yaml, README.md
+  losses/, metrics/, models/
+  utils/                     config, run log, checkpoints; resume.py: exact checkpoint/resume of the bridge trainers
+methods/<method>/            one folder per bridge or generator: common.py (method-specific helpers), stage scripts, config.yaml, README.md
 scripts/run.py               front door
 scripts/smoke.py             smoke pipeline of every method
 scripts/regression.py        numerical regression check over the smoke pipelines
@@ -23,7 +25,7 @@ scripts/results.py           table of all evaluation runs
 scripts/kaggle/              launch.py, kernel.py, make_job.py, jobs/, experiments/
 ```
 
-Methods on this branch (2026-11-22):
+Methods on this branch (2026-12-05):
 
 | Folder | Bridge or tool | Main stages |
 |---|---|---|
@@ -31,9 +33,10 @@ Methods on this branch (2026-11-22):
 | `methods/q1` | Q1 | train_vae, train_mapper, evaluate, gate, diagnostics, baselines |
 | `methods/f1` | F1 | train_mapper, evaluate, diagnose, realism, orientation, b_tasks (B-anchor, B-cluster) |
 | `methods/s2` | S2 | match, oos, gan_pool, cluster (B-cluster), anchor (B-anchor) |
-| `methods/s3` | S3 | train, identify (scores and images through `methods/s1/evaluate.py`) |
-| `methods/s4` | S4 | extract, probe, d_s4, bridge, bridge_identify |
-| `methods/gan` | G-GAN | train_gan |
+| `methods/s3` | S3 | train, identify, second_reader (fresh reader), windows (window consistency); scores and images through `methods/s1/evaluate.py` |
+| `methods/s4` | S4 | extract, probe, d_s4, bridge, bridge_identify, reflect_anchor (B-anchor by code reflection) |
+| `methods/gan` | G-GAN | train_gan; reach, teacher_targets, teach, pool_teach (picker to drawer) |
+| `methods/diffusion` | G-Diff | train_autoencoder (own autoencoder), train_diffusion (G-Diff and the drawer), draw (drawer on picker descriptions), profile_plugin, check_devices; see `methods/diffusion/README.md` |
 
 S3 and the S4 bridge write `mapper.pt` in the S1 format, so `methods/s1/evaluate.py --generator gan --mapper <run>/mapper.pt` scores their structure and realism and saves their images. S3 and S4 load S1's `common.py` and `data.py` by file path under the names `s1_common` and `s1_data`; F1's `b_tasks.py` loads S2's `common.py` the same way.
 
@@ -101,6 +104,27 @@ python scripts/run.py q1 train_mapper --generator gan --vae runs/<gan run>/gener
 python scripts/run.py s1 train_mapper --generator gan --vae runs/<gan run>/generator.pt --seed 0
 ```
 
+Registered generators: `spatial_vae`, `vector_vae`, `gan`, `diffusion`, `refined`. S1 and Q1 default to their VAE; S3 and the S4 bridge default to `gan`.
+
+`diffusion` (`abstraction/generators/diffusion.py`, G-Diff of `methods/diffusion/train_diffusion.py`): the latent is the sampler's starting noise (4 x 16 x 16, prior N(0, I), no encoder). `decode(z)` integrates the learned flow with Heun's method and decodes with the run's autoencoder (SD VAE, or the own autoencoder at the path stored in the checkpoint, else `autoencoder.pt` beside `generator.pt`). Optional config section `diffusion_generator`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `grad_steps` | 8 | Heun steps when gradients are on (training a bridge) |
+| `grad_chunk` | 8 | latents per chunk with gradients; each chunk is recomputed in the backward pass (gradient checkpointing) |
+| `sample_steps` | the run's | Heun steps without gradients (evaluation, final images) |
+| `sample_chunk` | 8 | latents per chunk without gradients |
+| `devices` | every visible GPU | devices that decode chunks |
+
+Multi-GPU chunked decode: a batch is split into chunks, the chunks are dealt to the devices in turn, each device holds its own copy of the UNet and autoencoder and decodes its chunks in a separate thread, and the images are gathered on the input device in their original order. With one device, or one chunk, decoding is sequential. `methods/diffusion/check_devices.py` compares images, gradients and time on all visible GPUs against `cuda:0` alone; `methods/diffusion/profile_plugin.py` times the sampler, decoder and DINOv2 parts of a bridge step and checks float16 gradients.
+
+`refined` (`abstraction/generators/refine.py`): a base generator draws, G-Diff refines (SDEdit to time `t` of the flow, `round(t * sample_steps)` steps back, noise seeded by the latent). `--vae` names a JSON spec `{"base": "spatial_vae", "base_path": ".../vae.pt", "gdiff": ".../generator.pt", "t": 0.5}`. Latent shape, scale, encoder and prior are the base's, so a mapper trained through the base generator is evaluated through the refined one without change. Decoded in chunks of 8.
+
+```bash
+python scripts/run.py s3 train --generator diffusion --vae runs/<G-Diff run>/generator.pt --variant s3_struct --seed 0
+python scripts/run.py s1 evaluate --generator refined --vae <spec>.json --mapper runs/<run>/mapper.pt
+```
+
 ## Adding an evaluation
 
 An evaluation stage writes `results.json` into its run directory, whose name contains `_eval_`, plus `features.npz` with `track_ids`, `audio_codes` and `image_features` (or `painting_features`) for the agreement analysis. `scripts/results.py table` reads:
@@ -110,6 +134,24 @@ An evaluation stage writes `results.json` into its run directory, whose name con
 - the seed, tag and code from `config.yaml` (`system.seed`, `system.tag`, `run.code` or `run.code_variant` or `audio_code.variant`) and the commit from `meta.json`.
 
 `abstraction.pipeline.scores.full_scores` returns the `structure` and `image_distribution` blocks in the readable form. Smoke runs (`_smoke` in the name) are skipped.
+
+## Long runs: checkpoint and resume
+
+A run longer than one Kaggle session (or one laptop slot) is split into sessions.
+
+| Trainer | Flags | What is restored |
+|---|---|---|
+| `methods/s1/train_mapper.py`, `methods/q1/train_mapper.py`, `methods/s3/train.py`, `methods/s4/bridge.py` | `--hours`, `--checkpoint-every`, `--resume` | everything, by `abstraction/utils/resume.py` |
+| `methods/gan/train_gan.py`, `methods/diffusion/train_autoencoder.py`, `methods/diffusion/train_diffusion.py` | `--hours`, `--resume` | networks, averaged weights, optimisers and step; not the random state |
+
+Bridge trainers: `--hours` stops after that much wall-clock time and saves `checkpoint.pt`; `--checkpoint-every N` saves it every N steps (default: at every validation) and at the end. `--resume <run>/checkpoint.pt` restores the step, every module, optimiser and scheduler, the run's sampling generators, the Python, NumPy, torch CPU and CUDA random states and run-specific extras (for S3, the bank of the no-repeat penalty), so the continued run draws the same batches and noise as an uninterrupted one, up to nondeterministic GPU kernels. Checkpoints are written atomically (temporary file, then rename), so a run killed while saving keeps the previous one. A resumed run writes a new run directory; it is started with the same options as the first session.
+
+Generator trainers write `checkpoint.pt` at every evaluation; `--resume` continues from its step in a new run directory.
+
+```bash
+python scripts/run.py s3 train --vae <gan run>/generator.pt --variant s3_struct --w-struct 1.0 --steps 48000 --seed 0 --hours 9 --checkpoint-every 500
+python scripts/run.py s3 train <same options> --resume runs/<first session>/checkpoint.pt
+```
 
 ## Experiments and Kaggle jobs
 

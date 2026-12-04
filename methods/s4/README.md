@@ -2,7 +2,12 @@
 
 S4 takes the relation between sound and image from a model that was pretrained on video (audio track and frames of the same clip) without text or labels. The model is CAV-MAE-Scale++ (Gong et al., ICLR 2023), checkpoint `audio_model.21.pth`, used frozen. Encoder code: `abstraction/encoders/cav_mae.py`.
 
-State: probe only. Nothing is trained and no generator is driven yet.
+## Status (2026-12-05)
+
+- Probe and D-S4 run on real data (run log 2026-11-18 and 2026-11-19).
+- S4 bridge (`bridge.py`) trained through the G-GAN on Kaggle (run log "2026-11-22 — S4 bridge through the G-GAN"): CAV-MAE can be steered (median rank of the own track 136 against 373 for the shuffled control) but the effect is weak and distance structure is lost (r 0.06). Its term was also tested as a weak anchor on Q1 (`q1_anchor`, run log 2026-11-22) and used to choose orientations by reflection (`reflect_anchor.py`, run log 2026-11-25).
+- `bridge.py` takes any generator through `--generator` (default `gan`), but S4 as a stand-alone bridge has so far run only through the G-GAN. Runs through the VAE generators do not fit the 4 GB laptop GPU and are on the Kaggle list; a longer S4 run with its shuffled control through the improved G-GAN is queued on the laptop. Exact checkpoint and resume (`--resume`, `--checkpoint-every`; `abstraction/utils/resume.py`) were added on 2026-12-04; `--hours` now stops and saves a checkpoint that a later session resumes.
+- All runs and numbers: [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md).
 
 ## Stages
 
@@ -10,11 +15,17 @@ State: probe only. Nothing is trained and no generator is driven yet.
 |---|---|
 | `extract.py` | CAV-MAE embeddings of every track (one per window) and of every painting, in `cav_mae.embeddings` |
 | `probe.py` | `results.json`: agreement of CAV-MAE with MERT and with DINOv2, statistics of the track-painting similarity, S4 as a retrieval bridge, and scores of painting assignments made by other methods (D-S4) |
+| `d_s4.py` | D-S4: CAV-MAE scores the orientations of a set of F1 mappings (z against random re-assignments, per principal axis) |
+| `bridge.py` | S4 bridge: mapper trained so that CAV-MAE pairs each generated image with its own sound among the batch (InfoNCE), plus latent and DINOv2-feature SWD; variants `s4`, `shuffled`, `q1_anchor` (Q1 loss plus `--w-av` times the CAV-MAE term); writes `mapper.pt` in the S1 format |
+| `bridge_identify.py` | Does CAV-MAE pair each test image with its own track among all test tracks (top1, top10, median rank) |
+| `reflect_anchor.py` | B-anchor by code reflection: picks the orientation of a trained drawing mapper along the leading code axes with CAV-MAE, on validation tracks |
 
 ```bash
 python scripts/run.py s4 extract --source datasets/fma_small --checkpoint models/cav_mae/audio_model.21.pth
 python scripts/run.py s4 probe --assignments "runs/f1_eval_*/features.npz"
 python scripts/kaggle/launch.py push scripts/kaggle/jobs/s4_probe.yaml
+python scripts/run.py s4 bridge --vae <gan run>/generator.pt --checkpoint models/cav_mae/audio_model.21.pth
+python scripts/run.py s4 bridge_identify --vae <gan run>/generator.pt --run runs/<s4 bridge run>
 ```
 
 `extract.py` needs `torchaudio` (filterbank) and the audio files; both are available on Kaggle. `probe.py` needs only the embeddings, the MERT embeddings and the DINOv2 features of the art set, and runs on a CPU.

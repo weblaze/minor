@@ -1,6 +1,14 @@
 # S3: self-invented visual language
 
-Status 2026-11-21: design by Claude; the three open points were decided by Arunav on 2026-11-21 (below). Code: `train.py`, `identify.py`, `config.yaml`; Kaggle job `scripts/kaggle/experiments/s3_gan.yaml`. No run on real data yet.
+Design 2026-11-21 by Claude; the three open points were decided by Arunav on 2026-11-21 (below). Code: `train.py`, `identify.py`, `second_reader.py`, `windows.py`, `common.py`, `config.yaml`.
+
+## Status (2026-12-05)
+
+- Trained on real data since 2026-11-21, on Kaggle and on the laptop. Every run, with its numbers, is in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md); first run: "2026-11-21/22 — S3 through the G-GAN".
+- First result (G-GAN, one seed): the test track is named from its image in 78 % of cases by the training reader and 52 % by a fresh reader on DINO v1 (chance 0.13 %); distance structure weak (r 0.18).
+- Added since: the structure term (`s3_struct`, `--w-struct`), the no-repeat penalty (`--w-div`, `common.TwinPenalty`), `--batch`, exact checkpoint and resume (`--resume`, `--checkpoint-every`; `abstraction/utils/resume.py`; `--hours` stops and saves a checkpoint), and any generator through `--generator` (default `gan`; also `spatial_vae`, `vector_vae`, `diffusion`, `refined`).
+- S3 + structure + no-repeat penalty is the strongest drawing system on G-GAN so far; through the VAE generators it keeps much more structure but looks blob-like and repeats more (run log). The run through G-Diff on the own autoencoder started on Kaggle on 2026-12-04 (job `scripts/kaggle/experiments/gdiff_grid_s1.yaml`).
+- Kaggle experiments: `s3_gan.yaml`, `s3_struct_gan.yaml`, `s3_struct_gan2.yaml`, `kaggle_week_1128.yaml`, `drawer_s3_gdiff.yaml`, `gdiff_grid_s1.yaml` in `scripts/kaggle/experiments/`.
 
 ## Idea
 
@@ -59,4 +67,4 @@ One S3 step is about one S1 step plus a small reader: about 2.2 s per step on th
 2. Augmentation: flip and noise might ruin the composition, and blur might collapse detail; use them only if they do not. Implemented: no flip; noise and blur kept light (config `s3.aug`). The `s3_noaug` variant and the clean versus augmented scores of `identify.py` measure what the augmentation costs.
 3. G-GAN first; other generators later.
 
-Not yet implemented from the evaluation list: the second reader on DINO v1 and the window-consistency comparison of two windows (identify.py tests single-window images against the track's code instead).
+The evaluation list above is implemented: `identify.py` (reader, track and single-window images), `second_reader.py` (fresh reader on DINO v1 or DINOv2, with `--occlude` and `--blur` probes of where the code sits) and `windows.py` (window consistency: images of the three windows of each test track compared with each other).

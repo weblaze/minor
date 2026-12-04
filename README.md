@@ -5,23 +5,52 @@ Research code for music-to-abstract-image generation under two constraints:
 1. No text at any point in training (no captions, no text-supervised encoders such as CLAP or CLIP).
 2. No paired data and no human labels as a training signal. Human judgement is used for evaluation only.
 
-## Status
+## Status (2026-12-05)
 
-The `main` branch holds the cleaned code base and no trained model. Methods are developed on the branches listed under "Work in progress". Every run on real data is recorded in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md), including runs with negative outcomes.
+This is the working branch `pipeline`: since 2026-11-16 all methods (S0 to S4, G-VAE, G-GAN, G-Diff) are developed here, and every Kaggle job and laptop run uses its code. The `main` branch holds the cleaned code base and no trained model; this README follows the README of [`main`](https://github.com/weblaze/minor/blob/main/README.md). Code layout, running a stage and adding parts: [docs/pipeline.md](docs/pipeline.md). Every run on real data, including runs with negative outcomes, is recorded in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md); the copies of `docs/` on this branch are older.
 
-Data in use: FMA-small (music) and abstract paintings from four WikiArt styles. Encoders: MERT-v1-95M (audio) and DINOv2 ViT-S/14 (image), both frozen and both trained without text.
+Data: FMA-small (8,000 music clips of 30 s) and about 5,800 abstract paintings from four WikiArt styles at 128 px. Encoders, all frozen and none trained with text: MERT-v1-95M (audio), DINOv2 ViT-S/14 (image), CAV-MAE-Scale++ (audio-visual, pretrained on video without text or labels).
 
-Progress as of 2026-11-14:
+| Phase | State |
+|---|---|
+| 1: structure transfer with a VAE and with retrieval of real paintings (S0, S1, Q1, F1, S2) | Experiments complete; write-up in progress |
+| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; a diffusion generator (G-Diff) is built; every bridge is being run through VAE, GAN and diffusion generators and the results compared |
+| 2.5 and 3: orientation, clusters, time, human-made signals | Orientation and cluster alignment partly tested; the rest not started |
 
-- Feature extraction, training and evaluation run end to end on free GPU sessions through a job runner (`scripts/kaggle/`).
-- S1 and Q1 have been trained and evaluated on held-out tracks for one seed, with their controls (no structure term, shuffled audio distances, untrained mapping) and two non-learned baselines.
-- The structure objective transfers the distance structure of the audio representation to the outputs on held-out tracks; the controls do not.
-- Open problems identified by these runs: the distribution term does not keep generated images close to the art distribution; the choice of audio representation changes the outcome more than the choice of method; the measured structure depends on the image feature space used to measure it.
-- F1 was added to separate these effects: it maps into image-feature space and assigns real paintings, without an image generator.
-- With real paintings, the leading contrast of the audio representation is mapped to the leading contrast of the art collection in every seed; the orientation of that correspondence and all finer detail are not determined by distance matching alone.
-- Retrieval of real paintings is limited by the sparsity of a finite collection; structure and closeness to the art distribution trade off along one curve, on which the generated-image results also lie.
+Since 2026-11-22 a candidate system must draw its image. Methods that pick an existing painting are kept as references and teachers, not as candidates.
 
-Q1 on the mean code has three seeds and the F1 retrieval results have five to fifty; all other results are from a single seed. No human evaluation has been made. The results are preliminary and are not reported here as findings.
+## Findings so far
+
+The findings below held across seeds or were far larger than their controls. All are machine measurements on held-out tracks. No human evaluation has been completed, so none of them is yet a claim about what people perceive.
+
+- Without paired data and without text, a trained mapping can carry the distance structure of a music collection onto generated images: tracks that are close in the audio representation receive images that are close in image-feature space, on tracks never seen in training. Controls with permuted audio distances or an untrained mapping do not.
+- Generated images can carry enough of a track to identify it. A reader trained on the images names the correct held-out track far above chance, and a fresh reader built on a different image encoder, which played no part in training, still does. Identifiability and similarity structure can be obtained in the same system.
+- The leading contrast of the music (roughly acoustic against electronic and high-energy) aligns with the leading contrast of the art collection in every seed. Which way round it aligns is not fixed by distance matching alone.
+- The choice of audio representation changes the outcome more than the choice of method.
+- Faithfulness to the music's structure and closeness to real art trade off against each other. Picking existing paintings is limited by how sparsely a finite collection covers the space.
+- Every system that draws through the GAN or VAE generators produces more near-identical images than real art contains. A repetition penalty reduces this but does not close the gap; it is the main open problem of the generator stage.
+- Some routes do not work: a drawing network trained to reproduce the generator settings of a chosen image, grouping both collections into clusters before matching them, and a video-trained audio-visual model used on its own as the bridge.
+- Generation is deterministic: the same audio always gives the same image.
+
+## Preliminary observations
+
+From one or two seeds, or from a single check:
+
+- Without any genre or style labels, genre and painting style line up: electronic tracks go mostly to Abstract Expressionism, folk mostly to Colour Field and Minimalism. This follows from the alignment of the leading contrasts.
+- Longer training improves structure up to a point; beyond it the images adapt to the reader they were trained with rather than carrying more of the music.
+- Matching the shape of the music collection to the shape of the art collection, without any training, gives strong structure.
+- How much of the measured structure is specific to the image encoder used to measure it is not settled.
+- A drawn image carries its track as a whole (palette, layout, texture), not through a small symbol: hiding the centre of the image or blurring fine detail leaves identification unchanged.
+- Refining drawn images with a diffusion model, in the form tried, made structure, closeness to art and variety all worse.
+- Among the systems that draw their image, there is no single leader. Drawing through the GAN gives the most art-like images and less repetition, but keeps less of the music; drawing through the VAE keeps far more of the music but gives blob-like images and more repetition.
+- The diffusion generator, trained on its own, gives the most painting-like samples of the generators tried and does not copy training paintings. Driving it with the bridges is under way.
+
+## Not yet shown
+
+- Whether people perceive the correspondence. A small pilot (five judges, one of them an author) was too small to detect it either way.
+- Which drawing system is best. No system has yet been judged by people against the others.
+- Whether the images read as art. The best drawing systems are judged "partly" so far.
+- Whether the mapping carries more than energy and genre.
 
 ## How the system works
 
@@ -30,8 +59,11 @@ audio track -> middle 30 s -> three windows of 10 s
             -> MERT-v1-95M (frozen, trained without text) -> 13 layers x 768 values per window
             -> audio code (mean, standardised or whitened combination of the layers)
 audio code  -> mapping network (the only trained part of a bridge)
-            -> image latent  -> generator -> image            (S1, Q1)
-            -> image feature -> nearest real painting         (F1)
+            -> image latent  -> generator (VAE, GAN or diffusion) -> image   (S1, Q1)
+            -> image feature -> nearest real painting             (F1)
+audio codes + art features -> shape matching, no training -> painting per track   (S2)
+audio track + painting -> CAV-MAE (frozen, pretrained on video) -> similarity      (S4)
+audio code  -> mapping network -> generator -> image; a reader learns to name the track from the image   (S3)
 image       -> DINOv2 ViT-S/14 (frozen, trained without text) -> feature used for training and evaluation
 ```
 
@@ -41,15 +73,18 @@ The components are separate and replaceable: encoder, audio code, bridge, genera
 
 ## Research plan
 
-| Phase | Content |
+Order set on 2026-11-24:
+
+| Step | Content |
 |---|---|
-| 1 | Structure-transfer bridges (S0, S1, Q1, F1, S2) with a VAE generator and with retrieval of real paintings; a closing sweep over combinations of mapping techniques |
-| 2 | Bridges that add a signal beyond distances without human involvement: S4 (how sound and sight co-occur in real-world video), then S3 (a visual language invented by the generator). Each with a GAN first, then diffusion; comparison of VAE, GAN and diffusion |
-| 2.5 | Settling the orientation of the mapping by machine-side tests, and aligning clusters of tracks to clusters of paintings, applied to all methods |
-| 3 | Bridges with human involvement: S5 (human-made co-occurrence), S6 (human preference); use of the temporal sequence within a track |
+| Now | Other generator techniques (GAN losses and architectures, diffusion and flow models); if they need more data, the data step moves up |
+| Next | Orientation anchoring and cluster alignment on all candidate systems, then use of the time sequence within a track on the best ones |
+| Then | Larger and more varied music and art data; retraining of the candidates and of methods that may have been held back by data |
+| Last stand | S5 (human-made co-occurrence), S6 (human preference), D-human, D-complexity |
+| End of research | Higher resolution, multi-seed runs and human judging of the winning systems |
 | After all methods | Other text-free encoders; validation against emotion ratings, psychophysics and colour psychology; creative extensions |
 
-Human judging closes each phase. The full plan and the meaning of every identifier are in [docs/roadmap.md on `base`](https://github.com/weblaze/minor/blob/base/docs/roadmap.md).
+The meaning of every identifier is in [docs/roadmap.md on `base`](https://github.com/weblaze/minor/blob/base/docs/roadmap.md).
 
 ## Documentation
 
@@ -57,11 +92,20 @@ Human judging closes each phase. The full plan and the meaning of every identifi
 |---|---|---|
 | [docs/roadmap.md](https://github.com/weblaze/minor/blob/base/docs/roadmap.md) | `base` | Phases, identifiers of bridges, generators and tests |
 | [docs/run_log.md](https://github.com/weblaze/minor/blob/base/docs/run_log.md) | `base` | Every run on real data: job, commit, hardware, results, deviations, negative results |
-| [docs/results.md](https://github.com/weblaze/minor/blob/base/docs/results.md) | `base` | One generated table of all evaluated runs of all methods |
+| [docs/results.md](https://github.com/weblaze/minor/blob/base/docs/results.md) | `base` | Generated table of the evaluated phase 1 runs |
+| [docs/triage.md](https://github.com/weblaze/minor/blob/base/docs/triage.md) | `base` | Verdict on every method tried: contender, reference, component, parked or dead end (as of 2026-11-24) |
+| [docs/combinations.md](https://github.com/weblaze/minor/blob/base/docs/combinations.md) | `base` | Analysis of chains of treatments and their cost (2026-11-24) |
+| [docs/generator_options.md](https://github.com/weblaze/minor/blob/base/docs/generator_options.md) | `base` | Survey of text-free generator options: GAN successors, diffusion and others (2026-11-24) |
+| [docs/learnability_test.md](https://github.com/weblaze/minor/blob/base/docs/learnability_test.md) | `base` | Proposed human learnability test; not approved or built |
 | [methods/s1/README.md](https://github.com/weblaze/minor/blob/s1-structure/methods/s1/README.md) | `s1-structure` | S1: method, variants, hypotheses, protocol |
 | [methods/q1/README.md](https://github.com/weblaze/minor/blob/q1-structure/methods/q1/README.md) | `q1-structure` | Q1: method, diagnostics, gate, baselines, protocol |
 | [methods/f1/README.md](https://github.com/weblaze/minor/blob/f1-feature/methods/f1/README.md) | `f1-feature` | F1: method, staged diagnosis, experiment grid |
-| [docs/pipeline.md](https://github.com/weblaze/minor/blob/pipeline/docs/pipeline.md) | `pipeline` | Code layout, front door `scripts/run.py`, adding codes, bridges, generators and evaluations, experiments to Kaggle jobs, regression check |
+| [docs/pipeline.md](https://github.com/weblaze/minor/blob/pipeline/docs/pipeline.md) | `pipeline` | Code layout, running a stage, adding an audio code, bridge, generator or evaluation, Kaggle jobs, regression check |
+| [methods/gan/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/gan/README.md) | `pipeline` | G-GAN: architecture, regularisers, training |
+| [methods/diffusion/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/diffusion/README.md) | `pipeline` | G-Diff: own autoencoder, flow-matching training, drawing and device checks |
+| [methods/s3/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s3/README.md) | `pipeline` | S3: speaker and reader, self-invented visual language |
+| [methods/s2/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s2/README.md) | `pipeline` | S2: blind matching by Gromov-Wasserstein |
+| [methods/s4/README.md](https://github.com/weblaze/minor/blob/pipeline/methods/s4/README.md) | `pipeline` | S4: CAV-MAE probe, the D-S4 orientation test and the S4 bridge |
 | [scripts/kaggle/README.md](https://github.com/weblaze/minor/blob/base/scripts/kaggle/README.md) | `base` | Job runner for free GPU sessions |
 | [CHANGELOG.md](CHANGELOG.md) | `main` | Versions and additions per branch |
 
@@ -69,8 +113,8 @@ Human judging closes each phase. The full plan and the meaning of every identifi
 
 - Every run writes a directory with its configuration, git commit, seed, software versions and metrics.
 - Train, validation and test splits are fixed by a hash of the track identifier or file name.
-- `python scripts/smoke.py` (branch `base` and method branches) runs each method end to end on synthetic data to verify the code path.
-- `python scripts/regression.py --compare <baseline>` (branch `pipeline`) checks that a code change leaves every number of the smoke runs unchanged.
+- `python scripts/smoke.py` runs each method end to end on synthetic data to verify the code path; `python scripts/regression.py --compare <baseline>` (branch `pipeline`) checks that a change leaves every smoke result unchanged.
+- Training and feature extraction run as jobs on free Kaggle GPUs; a job runs the pushed head of its branch and records the commit.
 - `python scripts/results.py table` rebuilds the results table from the run directories; `python scripts/results.py agreement` compares runs on the same tracks.
 - Protocol rules are fixed before runs; where a run departs from them the run log states the deviation.
 
@@ -85,41 +129,33 @@ v0.4.0 removes the code that used text-supervised models, the code with known de
 ## What is in the repository
 
 ```
-abstraction/
-  encoders/   frozen MERT-v1-95M (audio) and DINOv2 ViT-S/14 (image, differentiable)
-  data/       audio windows, hash-based splits, embedding shards, ImageDataset
-  models/     Mapper (MLP), ImageVAE, AudioVAE, ConditionalUNet
-  losses/     distance-correlation loss, sliced Wasserstein distance
-  metrics/    Mantel test, kNN overlap, retrieval, Frechet and kernel distances, participation ratio
-  utils/      config loader, checkpoints, run log (config, git commit, seed, metrics)
-scripts/
-  extract_mert.py   per-track MERT embeddings, shape (3 windows, 13 layers, 768)
-  extract_dino.py   DINOv2 features of the art images
-  build_art_set.py  art collection from WikiArt style folders, 128 px, with manifest
-  kaggle/           job launcher and runner for Kaggle kernels (see scripts/kaggle/README.md)
-approaches/
-  03_byol_a_encoder/   self-supervised audio encoder (BYOL-A); untrained
-visualization/
-  export_wandb_curves.py   exports logged training curves from wandb
-configs/base.yaml
+abstraction/   shared package: data and audio codes, frozen encoders (MERT, DINOv2, CAV-MAE, SD VAE, own autoencoder),
+               generators behind one interface (VAEs, G-GAN, G-Diff, refined), losses, metrics, models,
+               pipeline front matter, checkpoint/resume
+methods/       one folder per bridge or generator: s1, q1, f1, s2, s3, s4, gan, diffusion
+scripts/       run.py (front door), smoke.py, regression.py, results.py, feature extraction, kaggle/, judging/
+analysis/      exploratory and checking scripts
+approaches/, visualization/, configs/base.yaml
 ```
 
-ImageVAE, AudioVAE and ConditionalUNet are untrained scaffolds from earlier versions. They are kept for reuse, not as results.
+The full layout is in [docs/pipeline.md](docs/pipeline.md). ImageVAE, AudioVAE and ConditionalUNet in `abstraction/models/` are untrained scaffolds from earlier versions, kept for reuse, not as results.
 
 ## Work in progress
 
-Structure-transfer methods are developed on separate branches from a shared base:
+All methods are developed on one branch since 2026-11-16; the earlier method branches are kept as they were:
 
-| Branch | Method |
+| Branch | Content |
 |---|---|
-| `base` | Shared data loading, frozen encoders (MERT, DINOv2), evaluation, logging |
+| `pipeline` | Working branch: every method below plus S2, S3, S4, G-GAN and G-Diff, the shared front end, the judging material |
+| `base` | Shared data loading, frozen encoders (MERT, DINOv2), evaluation, logging; the run log, roadmap and analysis documents |
 | `s1-structure` | S1: a mapping trained so that pairwise distances between songs match pairwise distances between generated images |
 | `q1-structure` | Q1: S1 with a vector-latent generator, a feature-space realism term, a local structure term and pre-training diagnostics |
 | `f1-feature` | F1: a mapping from audio codes to DINOv2 image features with nearest-painting retrieval and no image decoder; used to locate where structure is lost |
+| `g-gan` | G-GAN as first developed (merged into `pipeline`) |
 
 ## Versioning
 
-Releases of `main` are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md)). Snapshots of a method branch are tagged `<method>-vX.Y.Z` (`base-`, `s1-`, `q1-`, `f1-`) and published as pre-releases; each run in the run log names the commit it was made from.
+Releases of `main` are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md)). Snapshots of a method branch are tagged `<method>-vX.Y.Z` (`base-`, `s1-`, `q1-`, `f1-`) and published as pre-releases. Tags `v0.5.0` to `v0.9.1` mark stages of the working branch `pipeline` (phase 1 complete, G-GAN, S2/S3/S4, G-Diff); their tag messages list the content. Each run in the run log names the commit it was made from.
 
 ## Setup
 
