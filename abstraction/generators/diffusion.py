@@ -1,3 +1,6 @@
+import contextlib
+import copy
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import torch
@@ -38,11 +41,19 @@ class DiffusionGenerator(Generator):
 
     has_encoder = False
 
-    def __init__(self, model, autoencoder, mean, std, latent_shape, sample_steps, grad_steps, grad_chunk):
+    def __init__(self, model, autoencoder, mean, std, latent_shape, sample_steps, grad_steps, grad_chunk,
+                 sample_chunk=8, devices=()):
         self.model, self.autoencoder = model, autoencoder
         self.mean, self.std = mean, std
         self.latent_shape, self.latent_scale = tuple(latent_shape), 1.0
         self.sample_steps, self.grad_steps, self.grad_chunk = sample_steps, grad_steps, grad_chunk
+        self.sample_chunk = sample_chunk
+        home = mean.device
+        self.replicas = {home: (model, autoencoder, mean, std)}
+        for device in map(torch.device, devices):
+            if device != home:
+                self.replicas[device] = (copy.deepcopy(model).to(device), copy.deepcopy(autoencoder).to(device),
+                                         mean.to(device), std.to(device))
 
     @classmethod
     def load(cls, path, config, device):
@@ -55,15 +66,36 @@ class DiffusionGenerator(Generator):
         for p in model.parameters():
             p.requires_grad = False
         hp = config.get("diffusion_generator") or {}
+        devices = hp.get("devices")
+        if devices is None:
+            devices = [f"cuda:{i}" for i in range(torch.cuda.device_count())] if device.type == "cuda" else []
         return cls(model, load_autoencoder(state["autoencoder"], path, device), state["latent_mean"].to(device),
                    state["latent_std"].to(device), shape, hp.get("sample_steps") or state["sample_steps"],
-                   hp.get("grad_steps", 8), hp.get("grad_chunk", 8))
+                   hp.get("grad_steps", 8), hp.get("grad_chunk", 8), hp.get("sample_chunk", 8), devices)
 
     def _draw(self, z, steps):
-        return self.autoencoder.decode(flow_sample(self.model, z, steps) * self.std + self.mean)
+        model, autoencoder, mean, std = self.replicas[z.device]
+        return autoencoder.decode(flow_sample(model, z, steps) * std + mean)
+
+    def _draw_chunk(self, z, device, grad):
+        on_device = torch.cuda.device(device) if device.type == "cuda" else contextlib.nullcontext()
+        with torch.set_grad_enabled(grad), on_device:
+            z = z.to(device)
+            if grad:
+                return checkpoint(self._draw, z, self.grad_steps, use_reentrant=False)
+            return self._draw(z, self.sample_steps)
 
     def decode(self, z):
-        if not (torch.is_grad_enabled() and z.requires_grad):
-            return self._draw(z, self.sample_steps)
-        return torch.cat([checkpoint(self._draw, chunk, self.grad_steps, use_reentrant=False)
-                          for chunk in z.split(self.grad_chunk)])
+        grad = torch.is_grad_enabled() and z.requires_grad
+        chunks = z.split(self.grad_chunk if grad else self.sample_chunk)
+        devices = list(self.replicas)
+        jobs = [(chunk, devices[i % len(devices)]) for i, chunk in enumerate(chunks)]
+        if len(devices) == 1 or len(chunks) == 1:
+            images = [self._draw_chunk(chunk, device, grad) for chunk, device in jobs]
+        else:
+            with ThreadPoolExecutor(len(devices)) as pool:
+                per_device = [pool.submit(lambda d=d: [self._draw_chunk(c, d, grad) for c, dev in jobs if dev == d])
+                              for d in devices]
+                done = {d: iter(f.result()) for d, f in zip(devices, per_device)}
+            images = [next(done[device]) for _, device in jobs]
+        return torch.cat([image.to(z.device) for image in images])
