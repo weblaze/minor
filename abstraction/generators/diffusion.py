@@ -1,7 +1,7 @@
 import contextlib
 import copy
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import torch
 from torch.utils.checkpoint import checkpoint
@@ -11,14 +11,29 @@ from abstraction.models.diffusion import LatentUNet, flow_sample
 from .base import Generator
 
 
+def kaggle_input_layouts(path, root=Path("/kaggle/input")):
+    """Kaggle mounts an input at /kaggle/input/<slug> or at /kaggle/input/{datasets,notebooks}/<owner>/<slug>,
+    and the layout can change between sessions, so a stored Kaggle path is looked up in both."""
+    parts = PurePosixPath(str(path).replace("\\", "/")).parts
+    if parts[1:3] != ("kaggle", "input"):
+        return []
+    tail = parts[3:]
+    if tail and tail[0] in ("datasets", "notebooks"):
+        tail = tail[2:]
+    if not tail:
+        return []
+    return [root.joinpath(*tail), *sorted(root.glob("*/*/" + "/".join(tail)))]
+
+
 def load_autoencoder(name, generator_path, device):
     """The autoencoder a G-Diff run was trained with: the SD VAE, or the own autoencoder at the path stored in
-    the checkpoint (a Kaggle path for Kaggle runs), else autoencoder.pt beside generator.pt."""
+    the checkpoint (a Kaggle path for Kaggle runs, in either Kaggle input layout), else autoencoder.pt beside
+    generator.pt."""
     if name == "sd-vae-ft-mse":
         from abstraction.encoders.sd_vae import SDVAE
         return SDVAE().to(device)
     from abstraction.encoders.own_autoencoder import OwnAutoencoder
-    for path in (Path(name), Path(generator_path).with_name("autoencoder.pt")):
+    for path in (Path(name), *kaggle_input_layouts(name), Path(generator_path).with_name("autoencoder.pt")):
         if path.exists():
             return OwnAutoencoder(path, device).to(device)
     raise FileNotFoundError(f"own autoencoder {name} not found; put autoencoder.pt beside {generator_path}")
