@@ -11,6 +11,9 @@
   L_local   KL divergence between the row-wise neighbour distributions
             softmax(-D / (mean(D) * temperature)) of D_a and D_v
 
+With --clu-k K (soft B-cluster, abstraction/losses/cluster.py) L_feat is the per-group version: each audio group's
+images against its paired group of training art; the global term is still logged as feat_global.
+
 Variants:
   q1         all four terms
   no_local   w_local = 0
@@ -39,6 +42,7 @@ import torch
 
 from abstraction.data.codes import apply_code_transform, fit_code_transform, transform_to_state
 from abstraction.generators import GENERATORS, load_generator
+from abstraction.losses.cluster import GroupPrior
 from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, neighbour_kl_loss, pairwise_distances
 from abstraction.pipeline.cli import setup
@@ -75,6 +79,8 @@ def main():
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
     parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--clu-k", type=int, default=0, help="soft B-cluster with this many groups (0: off)")
+    parser.add_argument("--clu-random-pairing", action="store_true", help="control: random pairing of the groups")
     parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
@@ -95,7 +101,7 @@ def main():
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "steps": steps, "weights": weights,
                      "gate_passed": gate, "ignore_gate": args.ignore_gate, "generator": args.generator,
                      "batch": args.batch, "w_div": args.w_div, "div_margin": args.div_margin, "div_bank": args.div_bank,
-                     "resumed_from": args.resume}
+                     "clu_k": args.clu_k, "clu_random_pairing": args.clu_random_pairing, "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], run_name(f"mapper_{args.variant}", args.smoke), config, seed)
 
     image_generator = load_generator(args.generator, args.vae, config, device)
@@ -118,6 +124,13 @@ def main():
             mu = torch.zeros(len(dataset), math.prod(image_generator.latent_shape))
             logvar = torch.zeros_like(mu)
         art[split] = (mu.to(device), logvar.to(device), features_of_dataset(dino, dataset, device).to(device))
+
+    prior_groups = None
+    if args.clu_k:
+        track_means = ((train_codes - code_mean) / code_std).mean(1)
+        prior_groups = GroupPrior(track_means.cpu().numpy(), art["train"][2].cpu().numpy(), args.clu_k, seed, device,
+                                  args.clu_random_pairing)
+        log.save_json("groups.json", prior_groups.summary())
 
     mapper = build_mapper(config, train_codes.shape[-1], image_generator).to(device)
     optimiser = torch.optim.AdamW(mapper.parameters(), lr=hp["lr"])
@@ -144,6 +157,10 @@ def main():
             "global": distance_correlation_loss(d_audio, d_image),
             "local": neighbour_kl_loss(d_audio, d_image, hp["local_temperature"]),
         }
+        if prior_groups is not None:
+            terms["feat_global"] = terms["feat"]
+            terms["feat"] = prior_groups.loss((source - code_mean) / code_std, features.float(), art["train"][2],
+                                              hp["real_batch_size"], hp["swd_projections"], generator)
         if twin is not None:
             terms["twin"], terms["twin_rate"] = twin(features)
         return terms

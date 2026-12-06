@@ -8,6 +8,9 @@ identified from its image alone. The generator (G-GAN by default) and DINOv2 are
   L_feat    sliced Wasserstein distance between DINOv2 features of the (unaugmented) images and of real art
   L_struct  the S1 structure term (s3_struct only)
 
+With --clu-k K (soft B-cluster, abstraction/losses/cluster.py) L_feat is the per-group version: each audio group's
+images against its paired art group; the global term is still logged as feat_global.
+
 Variants:
   s3         as above
   s3_noaug   no augmentation before DINOv2
@@ -28,6 +31,7 @@ import time
 import torch
 
 from abstraction.generators import load_generator
+from abstraction.losses.cluster import GroupPrior
 from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, pairwise_distances
 from abstraction.pipeline.cli import setup
@@ -52,6 +56,8 @@ def main():
     parser.add_argument("--w-div", type=float, default=0.0, help="repetition penalty (common.TwinPenalty)")
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
+    parser.add_argument("--clu-k", type=int, default=0, help="soft B-cluster with this many groups (0: off)")
+    parser.add_argument("--clu-random-pairing", action="store_true", help="control: random pairing of the groups")
     parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
@@ -67,7 +73,7 @@ def main():
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "steps": steps,
                      "code": config["audio_code"]["variant"], "generator": args.generator,
                      "batch": args.batch, "w_div": args.w_div, "div_margin": args.div_margin, "div_bank": args.div_bank,
-                     "resumed_from": args.resume}
+                     "clu_k": args.clu_k, "clu_random_pairing": args.clu_random_pairing, "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], run_name(f"train_{args.variant}", args.smoke), config, seed)
 
     generator = load_generator(args.generator, args.vae, config, device)
@@ -83,6 +89,12 @@ def main():
     real_latents = (generator.prior_sample(20000 if not args.smoke else 512, prior).flatten(1)
                     / generator.latent_scale).to(device)
     real_features = features_of_dataset(dino, art_dataset(config, "train", False, args.smoke), device).to(device)
+    prior_groups = None
+    if args.clu_k:
+        track_means = ((train_codes - code_mean) / code_std).mean(1)
+        prior_groups = GroupPrior(track_means.cpu().numpy(), real_features.cpu().numpy(), args.clu_k, seed, device,
+                                  args.clu_random_pairing)
+        log.save_json("groups.json", prior_groups.summary())
 
     mapper = build_mapper(config, generator).to(device)
     reader = Reader(code_dim(config), s3["embed_dim"], s3["reader_hidden"]).to(device)
@@ -115,6 +127,10 @@ def main():
             "feat": sliced_wasserstein(clean, real_features[feat_index], hp["swd_projections"]),
             "struct": distance_correlation_loss(pairwise_distances(codes), pairwise_distances(clean)),
         }
+        if prior_groups is not None:
+            terms["feat_global"] = terms["feat"]
+            terms["feat"] = prior_groups.loss(audio, clean, real_features, hp["real_batch_size"],
+                                              hp["swd_projections"], g)
         if twin is not None:
             terms["twin"], terms["twin_rate"] = twin(clean)
         top1 = (image_embed @ audio_embed.T).argmax(1).eq(torch.arange(len(codes), device=device)).float().mean()
