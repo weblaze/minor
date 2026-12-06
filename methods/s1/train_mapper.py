@@ -13,6 +13,8 @@ Variants:
   s1_cycle  L_dist + lambda * L_struct + mu * L_cycle
   shuffled  as s1, but D_a is computed after permuting the tracks of the batch,
             so the structure term carries no information about the input
+  s0_shuffled  as s0, but the cycle target is the code of another track of the batch,
+            so the cycle term carries no information about the input (control of s0)
 
 A batch holds one window from each of `batch_size` distinct tracks. The VAE and
 DINOv2 are frozen. The checkpoint of the last step is kept; no checkpoint
@@ -45,6 +47,7 @@ VARIANTS = {
     "s0": (False, True, False),
     "s1_cycle": (True, True, False),
     "shuffled": (True, False, True),
+    "s0_shuffled": (False, True, True),
 }
 
 
@@ -119,7 +122,8 @@ def main():
             l_struct = distance_correlation_loss(pairwise_distances(source), pairwise_distances(features))
         l_cycle = torch.zeros((), device=device)
         if use_cycle:
-            l_cycle = F.mse_loss(inverse(z.flatten(1)), (codes - code_mean) / code_std)
+            target = codes[permute] if permute is not None and shuffle else codes
+            l_cycle = F.mse_loss(inverse(z.flatten(1)), (target - code_mean) / code_std)
         return l_dist, l_struct, l_cycle
 
     def validate():
