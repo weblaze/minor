@@ -2,7 +2,9 @@ description: >-
   TPU feasibility test (Arunav 2026-12-07: "lets utilise tpus too"), Kaggle TPU v5e-8, TPU quota (20 h a week,
   separate from the GPU hours), about 1 h. Version 1 failed in 6 min: the image has no torch_xla and the latest
   torch_xla did not match its torch; version 2 installed torch 2.9 (the image has 2.11) but found no libtpu 0.0.21 on PyPI; version 3 with
-  Google's indexes still found no 0.0.21 (only 0.0.21.1); version 4 installs torch_xla 2.9.0 and libtpu 0.0.21.1. Can our PyTorch trainers run on
+  Google's indexes still found no 0.0.21 (only 0.0.21.1); version 4 installs torch_xla 2.9.0 and libtpu 0.0.21.1:
+  torch_xla loads, but torchaudio 2.11 breaks the DINOv2 import and PJRT fell back to the CPU; version 5 adds
+  torchaudio 2.9 and PJRT_DEVICE=TPU. Can our PyTorch trainers run on
   the TPU through torch_xla, how long does compiling take, how many seconds per step, and can the 8 chips run 8 independent runs at once (as the two T4s run
   two chains)? (1) versions and the XLA device; (2) one process: S3 + structure + no-repeat 30 at batch 64 through
   S1's spatial VAE, 300 steps; (3) the same through Q1's vector VAE; (4) the same through G-Diff on the own
@@ -29,10 +31,11 @@ setup:
   - python -m zipfile -e {ART_ZIP} datasets/
   - ln -s {MERT} datasets/mert_embeddings
   - python -c "import torch; print('image torch', torch.__version__)"; pip index versions torch_xla 2>/dev/null | head -2
-  - V=$(pip index versions torch_xla 2>/dev/null | head -1 | sed -E 's/.*\(([0-9.]+)\).*/\1/'); echo "torch_xla $V"; pip install --quiet "torch==$V" torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --quiet "torch_xla==$V" && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html -f https://storage.googleapis.com/libtpu-releases/index.html || echo "matched install failed"
-  - python -c "import torch, torch_xla; print('torch', torch.__version__, 'torch_xla', torch_xla.__version__); print('device', torch_xla.device())" || echo "torch_xla not usable"
+  - V=$(pip index versions torch_xla 2>/dev/null | head -1 | sed -E 's/.*\(([0-9.]+)\).*/\1/'); echo "torch_xla $V"; pip install --quiet "torch==$V" torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install --quiet "torch_xla==$V" && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html -f https://storage.googleapis.com/libtpu-releases/index.html || echo "matched install failed"
+  - PJRT_DEVICE=TPU python -c "import torch, torch_xla; print('torch', torch.__version__, 'torch_xla', torch_xla.__version__); print('device', torch_xla.device())" || echo "torch_xla not usable"
 chains:
-  - - echo "test one chip svae64 $(date +%T)"
+  - - export PJRT_DEVICE=TPU
+    - echo "test one chip svae64 $(date +%T)"
     - s3 train --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag svae64tpu --hours 0.3 || echo "svae64 tpu failed"
     - echo "test one chip vvae64 $(date +%T)"
     - s3 train --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag vvae64tpu --hours 0.25 || echo "vvae64 tpu failed"
