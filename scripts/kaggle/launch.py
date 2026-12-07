@@ -59,6 +59,18 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
+PREFLIGHT = """import glob, os, socket, subprocess
+try:
+    socket.create_connection(("github.com", 443), timeout=10).close(); print("internet: yes")
+except OSError as e:
+    print("internet: NO (Settings > Internet is off?)", e)
+print("accel devices:", glob.glob("/dev/accel*") or glob.glob("/dev/vfio/*") or "none")
+print("TPU variables:", {k: v for k, v in os.environ.items() if "TPU" in k or "XLA" in k or "PJRT" in k})
+print(subprocess.run("pip list 2>/dev/null | grep -iE '^(jax|jaxlib|libtpu|torch|torch.xla|torch.tpu|torchaudio|torchvision|tensorflow) '",
+                     shell=True, capture_output=True, text=True).stdout)
+"""
+
+
 def write_notebook(path, job, commit, source):
     accelerator = job.get("accelerator", "the default")
     note = (f"# {job['name']}\n\n"
@@ -66,7 +78,10 @@ def write_notebook(path, job, commit, source):
             f"1. Settings > Accelerator: **{accelerator}**.\n"
             "2. Save Version > **Save & Run All (Commit)**. The run continues with the tab closed.\n"
             "3. The output (job.json, logs/, runs/) is fetched with `launch.py fetch`.")
+    note += ("\n4. Settings > Internet must be **on**: the job downloads the code from GitHub. The first cell reports"
+             " Internet access, the TPU device and the installed libraries even when the job fails.")
     cells = [{"cell_type": "markdown", "metadata": {}, "source": note},
+             {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": PREFLIGHT},
              {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": source}]
     notebook = {"cells": cells, "nbformat": 4, "nbformat_minor": 4,
                 "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}}}
