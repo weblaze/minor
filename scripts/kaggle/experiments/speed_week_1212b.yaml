@@ -1,0 +1,42 @@
+description: >-
+  Speed and memory test for next week's S4 runs (Arunav 2026-12-08: use the last GPU hour of the week for a speed
+  test), about 35 min of the 1.29 h left. S4 has never run through the VAEs or G-Diff: the S4 spatial-VAE arm of
+  abstraction-gdiff-grid-s4 never started, and S4 runs out of memory on the laptop at batch 48. GPU 0: S4 through S1's
+  spatial VAE, then through Q1's vector VAE, batch 48, 200 steps each. GPU 1: S4 through G-Diff on the own
+  autoencoder, batch 48 for 30 steps, then batch 32 for 30 steps. Seconds per step set the number of sessions for each
+  S4 arm; GPU memory is sampled every 10 s into runs/memory.log. Every item may fail without stopping the rest.
+name: abstraction-speed-week-1212b
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-s4-probe"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+  - (nvidia-smi --query-gpu=index,memory.used --format=csv,noheader -l 10 > runs/memory.log 2>&1 &)
+chains:
+  - - echo "test s4 svae48 $(date +%T)"
+    - s4 bridge --generator spatial_vae --vae {SVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --variant s4 --seed 0 --tag svae48speed --steps 200 --batch-size 48 --hours 0.15 || echo "s4 svae48 failed"
+    - echo "test s4 vvae48 $(date +%T)"
+    - s4 bridge --generator vector_vae --vae {VVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --variant s4 --seed 0 --tag vvae48speed --steps 200 --batch-size 48 --hours 0.15 || echo "s4 vvae48 failed"
+    - echo "tests done $(date +%T)"
+  - - echo "test s4 gdiff48 $(date +%T)"
+    - s4 bridge --generator diffusion --vae {GDIFF}/generator.pt --checkpoint {CAV} --embeddings {CAVEMB} --variant s4 --seed 0 --tag gdo48speed --steps 30 --batch-size 48 --hours 0.2 || echo "s4 gdiff48 failed"
+    - echo "test s4 gdiff32 $(date +%T)"
+    - s4 bridge --generator diffusion --vae {GDIFF}/generator.pt --checkpoint {CAV} --embeddings {CAVEMB} --variant s4 --seed 0 --tag gdo32speed --steps 30 --batch-size 32 --hours 0.2 || echo "s4 gdiff32 failed"
+    - echo "tests done $(date +%T)"
