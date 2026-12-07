@@ -29,7 +29,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = ROOT / "scripts" / "kaggle" / "jobs"
-COPIED = ("name", "branch", "gpu", "accelerator", "datasets", "kernels", "inputs")
+COPIED = ("name", "branch", "gpu", "accelerator", "notebook", "datasets", "kernels", "inputs")
 PLAIN = re.compile(r"[A-Za-z0-9_./-]+")
 
 
