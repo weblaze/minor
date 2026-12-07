@@ -10,10 +10,10 @@ name: abstraction-check-week-1212
 branch: pipeline
 datasets:
   - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-s3-gdiff-run
 kernels:
   - "{user}/abstraction-features"
   - "{user}/abstraction-aefull-diff-ownae"
-  - "{user}/abstraction-gdiff-grid-s4"
   - "{user}/abstraction-s1-vae"
   - "{user}/abstraction-q1-vae"
   - "{user}/abstraction-gan-r1-resume2"
