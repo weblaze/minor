@@ -1,0 +1,31 @@
+description: >-
+  TPU-only job (Arunav 2026-12-08: the TPU holds work the GPUs do not repeat; "keep duplications minimum"). The
+  batch-64 fairness runs of the VAE path (Arunav 2026-12-06: batch-64 fairness runs for the VAE path), which the GPUs
+  will not run: S3 + structure + no-repeat 30 through S1's spatial VAE and through Q1's vector VAE, batch 64 (the
+  G-GAN path's batch), 48000 steps, seed 0, one after the other on one chip, 4.2 h each per session with checkpoints
+  (TPU sessions end at 9 h); later sessions resume them. Training only: identification, evaluation and the fresh
+  reader run afterwards on a GPU or the laptop. Skips training when no TPU device comes up.
+name: abstraction-tpu-fair64
+branch: pipeline
+gpu: false
+accelerator: TpuV5E8
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+setup:
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+  - ls -l /dev/accel* 2>&1 | head -3; true
+  - pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo "matched install failed"
+  - PJRT_DEVICE=TPU timeout 900 python -c "import torch, torch_xla; print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable"
+chains:
+  - - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+    - export PJRT_DEVICE=TPU
+    - python methods/s3/train.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag svae64L48 --checkpoint-every 500 --hours 4.2
+    - python methods/s3/train.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag vvae64L48 --checkpoint-every 500 --hours 4.2
