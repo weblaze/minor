@@ -13,6 +13,17 @@ import numpy as np
 import torch
 
 
+def to_cpu(obj):
+    """The same nested structure with every tensor on the CPU (TPU tensors cannot be pickled directly)."""
+    if torch.is_tensor(obj):
+        return obj.cpu()
+    if isinstance(obj, dict):
+        return {k: to_cpu(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(to_cpu(v) for v in obj)
+    return obj
+
+
 def save_checkpoint(path, step, modules, optimiser, scheduler, generators, **extra):
     state = {
         "step": step,
@@ -26,13 +37,13 @@ def save_checkpoint(path, step, modules, optimiser, scheduler, generators, **ext
     }
     path = Path(path)
     tmp = path.with_suffix(".tmp")
-    torch.save(state, tmp)
+    torch.save(to_cpu(state), tmp)
     os.replace(tmp, path)
 
 
 def load_checkpoint(path, modules, optimiser, scheduler, generators, device):
     """Restores everything in place; returns (step, extra)."""
-    state = torch.load(path, map_location=device, weights_only=False)
+    state = torch.load(path, map_location="cpu" if device.type == "xla" else device, weights_only=False)
     for name, m in modules.items():
         m.load_state_dict(state["modules"][name])
     optimiser.load_state_dict(state["optimiser"])

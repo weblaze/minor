@@ -1,7 +1,7 @@
 """Turn an experiment description into a Kaggle job YAML (the format read by launch.py).
 
 An experiment is a YAML file with the keys
-  name, branch, gpu, datasets, kernels, inputs   copied to the job unchanged (gpu defaults to true)
+  name, branch, gpu, accelerator, datasets, kernels, inputs   copied to the job unchanged (gpu defaults to true)
   description   one or more lines written as the comment at the top of the job
   setup         shell commands run first, in order (unzipping inputs, links)
   chains        list of chains; a chain is a list of commands run one after another on one GPU
@@ -29,7 +29,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = ROOT / "scripts" / "kaggle" / "jobs"
-COPIED = ("name", "branch", "gpu", "datasets", "kernels", "inputs")
+COPIED = ("name", "branch", "gpu", "accelerator", "datasets", "kernels", "inputs")
 PLAIN = re.compile(r"[A-Za-z0-9_./-]+")
 
 

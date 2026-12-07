@@ -4,6 +4,7 @@ A job is a YAML file (scripts/kaggle/jobs/) with the keys
   name       kernel title; the kernel slug is derived from it
   branch     git branch whose pushed head commit is run
   gpu        true or false
+  accelerator  optional Kaggle machine shape, e.g. TpuV5E8 (TPU v5e-8) or NvidiaTeslaT4; overrides gpu
   datasets   Kaggle datasets to mount (owner/slug)
   kernels    Kaggle kernels whose output is mounted (owner/slug; `{user}` is replaced)
   inputs     NAME: file or directory name searched under /kaggle/input;
@@ -60,6 +61,7 @@ def push(job, user, dry_run=None):
     commit = git("rev-parse", f"origin/{job['branch']}")
     payload = {"name": job["name"], "repository": REPOSITORY, "branch": job["branch"], "commit": commit,
                "inputs": job.get("inputs", {}), "commands": job["commands"]}
+    tpu = str(job.get("accelerator", "")).lower().startswith("tpu")
     metadata = {
         "id": f"{user}/{slug_of(job['name'])}",
         "title": job["name"],
@@ -67,13 +69,16 @@ def push(job, user, dry_run=None):
         "language": "python",
         "kernel_type": "script",
         "is_private": "true",
-        "enable_gpu": "true" if job.get("gpu") else "false",
+        "enable_gpu": "true" if job.get("gpu") and not tpu else "false",
+        "enable_tpu": "true" if tpu else "false",
         "enable_internet": "true",
         "dataset_sources": job.get("datasets", []),
         "kernel_sources": [k.format(user=user) for k in job.get("kernels", [])],
         "competition_sources": [],
         "model_sources": [],
     }
+    if job.get("accelerator"):
+        metadata["machine_shape"] = job["accelerator"]
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(dry_run or folder)
         folder.mkdir(parents=True, exist_ok=True)

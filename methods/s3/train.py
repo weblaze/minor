@@ -34,10 +34,10 @@ from abstraction.generators import load_generator
 from abstraction.losses.cluster import GroupPrior
 from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, pairwise_distances
-from abstraction.pipeline.cli import setup
+from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset, sample_windows
 from abstraction.pipeline.features import build_dino, features_of_dataset
-from abstraction.utils.resume import load_checkpoint, save_checkpoint
+from abstraction.utils.resume import load_checkpoint, save_checkpoint, to_cpu
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import Reader, TwinPenalty, augment, base_parser, build_mapper, code_dim, generate, info_nce, load_codes, run_name
@@ -154,6 +154,7 @@ def main():
         with torch.no_grad():
             for _ in range(n_batches):
                 terms, top1 = losses(sample_windows(val_codes, batch_size, g), g, None)
+                step_done(device)
                 for key, value in {**terms, "top1": top1}.items():
                     sums[key] = sums.get(key, 0.0) + float(value) / n_batches
         mapper.train(), reader.train()
@@ -183,6 +184,7 @@ def main():
         torch.nn.utils.clip_grad_norm_(params, 1.0)
         optimiser.step()
         scheduler.step()
+        step_done(device)
         if step % 20 == 0:
             log.log(split="train", step=step, loss=loss, top1=top1, **{f"l_{k}": v for k, v in terms.items()})
         if (step + 1) % hp["val_every"] == 0 or step + 1 == steps:
@@ -195,10 +197,10 @@ def main():
 
     save(step + 1)
 
-    torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
+    torch.save({"model": to_cpu(mapper.state_dict()), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "variant": args.variant, "seed": seed, "steps": step + 1,
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
-    torch.save({"model": reader.state_dict(), "embed_dim": s3["embed_dim"], "hidden": s3["reader_hidden"]},
+    torch.save({"model": to_cpu(reader.state_dict()), "embed_dim": s3["embed_dim"], "hidden": s3["reader_hidden"]},
                log.dir / "reader.pt")
     print(f"run directory: {log.dir}")
 

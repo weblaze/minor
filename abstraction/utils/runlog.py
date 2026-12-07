@@ -55,7 +55,8 @@ class RunLog:
             "git_dirty": None if status is None else bool(status),
             "python": platform.python_version(),
             "torch": torch.__version__,
-            "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+            "device": "tpu (xla)" if config.get("system", {}).get("device") == "xla"
+            else torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
             "host": platform.node(),
         }
         with open(self.dir / "meta.json", "w") as f:
