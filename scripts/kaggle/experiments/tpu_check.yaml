@@ -8,7 +8,10 @@ description: >-
   version is not pinned) and libtpu spent 88 min timing out on Google Cloud metadata queries Kaggle does not answer,
   then found no TPU; version 6 pins torchvision 0.24 and torchaudio 2.9, sets the TPU topology variables by hand,
   lists what the image provides (TPU variables, /dev/accel*, jax), checks the TPU through jax first, puts a
-  timeout on every TPU step and skips the training tests when no TPU device comes up. Can our PyTorch trainers run on
+  timeout on every TPU step and skips the training tests when no TPU device comes up. Version 6 showed that
+  versions 1 to 6 all ran on a CPU machine (no /dev/accel, jax saw only the CPU, TPU quota used 0 h): Kaggle
+  ignores machine_shape in the kernel metadata. Version 7 passes --accelerator TpuV5E8 to the push and drops the
+  hand-set topology variables (they were a guess made for the CPU machine). Can our PyTorch trainers run on
   the TPU through torch_xla, how long does compiling take, how many seconds per step, and can the 8 chips run 8 independent runs at once (as the two T4s run
   two chains)? (1) versions and the XLA device; (2) one process: S3 + structure + no-repeat 30 at batch 64 through
   S1's spatial VAE, 300 steps; (3) the same through Q1's vector VAE; (4) the same through G-Diff on the own
@@ -37,10 +40,10 @@ setup:
   - env | grep -iE "tpu|xla|pjrt" | sort; ls -l /dev/accel* /dev/vfio 2>&1 | head; pip list 2>/dev/null | grep -iE "^(jax|jaxlib|libtpu|tensorflow|torch)" ; true
   - timeout 600 python -c "import jax; print('jax', jax.__version__, jax.devices())" || echo "jax on tpu failed"
   - pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo "matched install failed"; pip list 2>/dev/null | grep -iE "^(torch|libtpu)"
-  - PJRT_DEVICE=TPU TPU_SKIP_MDS_QUERY=1 TPU_ACCELERATOR_TYPE=v5litepod-8 TPU_CHIPS_PER_HOST_BOUNDS=2,4,1 TPU_HOST_BOUNDS=1,1,1 TPU_WORKER_ID=0 TPU_WORKER_HOSTNAMES=localhost timeout 900 python -c "import torch, torchaudio, torch_xla; print('torch', torch.__version__, 'torchaudio', torchaudio.__version__, 'torch_xla', torch_xla.__version__); print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable"
+  - PJRT_DEVICE=TPU timeout 900 python -c "import torch, torchaudio, torch_xla; print('torch', torch.__version__, 'torchaudio', torchaudio.__version__, 'torch_xla', torch_xla.__version__); print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable"
 chains:
   - - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping the training tests"; exit 0; }'
-    - export PJRT_DEVICE=TPU TPU_SKIP_MDS_QUERY=1 TPU_ACCELERATOR_TYPE=v5litepod-8 TPU_CHIPS_PER_HOST_BOUNDS=2,4,1 TPU_HOST_BOUNDS=1,1,1 TPU_WORKER_ID=0 TPU_WORKER_HOSTNAMES=localhost
+    - export PJRT_DEVICE=TPU
     - echo "test one chip svae64 $(date +%T)"
     - timeout 1800 python methods/s3/train.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag svae64tpu --hours 0.3 || echo "svae64 tpu failed"
     - echo "test one chip vvae64 $(date +%T)"

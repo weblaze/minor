@@ -89,7 +89,9 @@ def push(job, user, dry_run=None):
         if dry_run:
             print(f"wrote {folder} for {metadata['id']} at {job['branch']} {commit}; nothing pushed")
             return
-        subprocess.run(["kaggle", "kernels", "push", "-p", str(folder)], check=True)
+        # machine_shape in the metadata is ignored by Kaggle; only the push flag selects the accelerator
+        accelerator = ["--accelerator", job["accelerator"]] if job.get("accelerator") else []
+        subprocess.run(["kaggle", "kernels", "push", "-p", str(folder), *accelerator], check=True)
     print(f"pushed {metadata['id']} at {job['branch']} {commit}")
 
 
