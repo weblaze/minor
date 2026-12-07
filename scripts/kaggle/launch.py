@@ -129,7 +129,12 @@ def push(job, user, dry_run=None):
         # API-run kernels get no TPU on this account even with this flag (2026-12-07); TPU jobs use notebook: true
         accelerator = ["--accelerator", job["accelerator"]] if job.get("accelerator") else []
         no_run = ["--no-run"] if job.get("notebook") else []
-        subprocess.run(["kaggle", "kernels", "push", "-p", str(folder), *accelerator, *no_run], check=True)
+        result = subprocess.run(["kaggle", "kernels", "push", "-p", str(folder), *accelerator, *no_run],
+                                capture_output=True, text=True, check=True)
+        print(result.stdout.strip())
+        # the client exits 0 when Kaggle refuses a push (e.g. "Kernel push error: Maximum batch GPU session count")
+        if "error" in (result.stdout + result.stderr).lower():
+            raise SystemExit(f"push refused for {metadata['id']}: {(result.stdout + result.stderr).strip()}")
     print(f"pushed {metadata['id']} at {job['branch']} {commit}")
 
 
