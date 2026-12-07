@@ -1,0 +1,31 @@
+description: >-
+  Soft B-cluster on the GAN contender with its matching control (Arunav 2026-12-06: soft B-cluster on the leading
+  drawing systems, every result with its shuffled control; 2026-12-08: linked account, 16 GPU h this week, "queue
+  anything if needed"). Both: S3 + no-repeat 30 + soft B-cluster K 4 on the improved G-GAN, batch 64, 48000 steps
+  (0.56 s/step on a T4 in abstraction-check-week-1212, about 7.5 h), seed 0, then identification, S1 evaluation and
+  the fresh reader. GPU 0: s3_struct (w_struct 1.0). GPU 1: the shuffled control WITH the structure term
+  (pipeline: shuffled + --w-struct), because the structure term compares each track's own code with its own image
+  and does not depend on the pairing; earlier S3 shuffled controls lacked it, which overstated the Mantel r margin
+  (metric audit 2026-12-08).
+name: abstraction-ganclu4-pair
+branch: pipeline
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gan-r1-resume2"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+chains:
+  - - s3 train --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --clu-k 4 --batch 64 --steps 48000 --seed 0 --tag ganclu4 --checkpoint-every 500 --hours 8.6
+    - s3 identify --generator gan --vae {GAN}/generator.pt --seed 0 --tag ganclu4 --run runs/s3_train_s3_struct_ganclu4_seed0_* || echo "identify failed"
+    - s1 evaluate --generator gan --vae {GAN}/generator.pt --seed 0 --tag ganclu4 --save-images --mapper runs/s3_train_s3_struct_ganclu4_seed0_*/mapper.pt || echo "evaluate failed"
+    - s3 second_reader --generator gan --vae {GAN}/generator.pt --run runs/s3_train_s3_struct_ganclu4_seed0_* || echo "second reader failed"
+  - - s3 train --generator gan --vae {GAN}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --clu-k 4 --batch 64 --steps 48000 --seed 0 --tag shufstructganclu4 --checkpoint-every 500 --hours 8.6
+    - s3 identify --generator gan --vae {GAN}/generator.pt --seed 0 --tag shufstructganclu4 --run runs/s3_train_shuffled_shufstructganclu4_seed0_* || echo "identify failed"
+    - s1 evaluate --generator gan --vae {GAN}/generator.pt --seed 0 --tag shufstructganclu4 --save-images --mapper runs/s3_train_shuffled_shufstructganclu4_seed0_*/mapper.pt || echo "evaluate failed"
+    - s3 second_reader --generator gan --vae {GAN}/generator.pt --run runs/s3_train_shuffled_shufstructganclu4_seed0_* || echo "second reader failed"

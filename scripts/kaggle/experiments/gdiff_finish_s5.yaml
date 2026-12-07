@@ -1,0 +1,25 @@
+description: >-
+  S3 + structure + no-repeat 30 through G-Diff on the own autoencoder, session 5 (Arunav 2026-12-08: "yes finish it";
+  linked account gives 16 GPU h this week). Resumes s3_train_s3_struct_gdo48_seed0_20261206T203806Z from its step-28000
+  checkpoint (private dataset arunavganguly/abstraction-s3-gdiff-run), batch 32, 4.62 s/step, and stops after 5 h with a
+  checkpoint (about 3,900 steps), so the session ends inside the week's quota and its output can be the next
+  session's input. One GPU; the second is idle (no other job fits the remaining hours).
+name: abstraction-gdiff-finish-s5
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-s3-gdiff-run
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  S3RUN: abstraction-s3-gdiff-run
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+chains:
+  - - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdo48 --hours 5.0 --checkpoint-every 500 --resume {S3RUN}/checkpoint.pt

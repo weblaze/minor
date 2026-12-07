@@ -16,7 +16,9 @@ Variants:
   s3_noaug   no augmentation before DINOv2
   s3_struct  plus the S1 structure term
   shuffled   each image is paired with the code of another track of the batch (new permutation every step),
-             so L_info carries no information about the input
+             so L_info carries no information about the input; with --w-struct it also gets the structure term,
+             which compares each track's own code with its own image and so does not depend on the pairing
+             (the matching control for s3_struct)
   random_m   M stays at its random initialisation; only R is trained
 
 Writes mapper.pt in the format of methods/s1 (so methods/s1/evaluate.py scores structure, realism and
@@ -140,7 +142,7 @@ def main():
         loss = terms["info"]
         if args.variant != "random_m":
             loss = loss + s3["w_lat"] * terms["lat"] + s3["w_feat"] * terms["feat"]
-        if args.variant == "s3_struct":
+        if args.variant == "s3_struct" or (args.variant == "shuffled" and args.w_struct is not None):
             loss = loss + s3["w_struct"] * terms["struct"]
         if "twin" in terms:
             loss = loss + args.w_div * terms["twin"]
