@@ -1,7 +1,8 @@
 description: >-
   TPU feasibility test (Arunav 2026-12-07: "lets utilise tpus too"), Kaggle TPU v5e-8, TPU quota (20 h a week,
   separate from the GPU hours), about 1 h. Version 1 failed in 6 min: the image has no torch_xla and the latest
-  torch_xla did not match its torch; version 2 installs torch, torchvision and torch_xla of one version. Can our PyTorch trainers run on
+  torch_xla did not match its torch; version 2 installed torch 2.9 (the image has 2.11) but found no libtpu 0.0.21 on PyPI; version 3 adds
+  Google's libtpu wheel indexes. Can our PyTorch trainers run on
   the TPU through torch_xla, how long does compiling take, how many seconds per step, and can the 8 chips run 8 independent runs at once (as the two T4s run
   two chains)? (1) versions and the XLA device; (2) one process: S3 + structure + no-repeat 30 at batch 64 through
   S1's spatial VAE, 300 steps; (3) the same through Q1's vector VAE; (4) the same through G-Diff on the own
@@ -28,7 +29,7 @@ setup:
   - python -m zipfile -e {ART_ZIP} datasets/
   - ln -s {MERT} datasets/mert_embeddings
   - python -c "import torch; print('image torch', torch.__version__)"; pip index versions torch_xla 2>/dev/null | head -2
-  - V=$(pip index versions torch_xla 2>/dev/null | head -1 | sed -E 's/.*\(([0-9.]+)\).*/\1/'); echo "torch_xla $V"; pip install --quiet "torch==$V" torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --quiet "torch_xla[tpu]==$V" || echo "matched install failed"
+  - V=$(pip index versions torch_xla 2>/dev/null | head -1 | sed -E 's/.*\(([0-9.]+)\).*/\1/'); echo "torch_xla $V"; pip install --quiet "torch==$V" torchvision --index-url https://download.pytorch.org/whl/cpu && pip install --quiet "torch_xla[tpu]==$V" -f https://storage.googleapis.com/libtpu-wheels/index.html -f https://storage.googleapis.com/libtpu-releases/index.html || echo "matched install failed"
   - python -c "import torch, torch_xla; print('torch', torch.__version__, 'torch_xla', torch_xla.__version__); print('device', torch_xla.device())" || echo "torch_xla not usable"
 chains:
   - - echo "test one chip svae64 $(date +%T)"
