@@ -41,7 +41,8 @@ def find_input(name):
 def run(command, log_path):
     start = time.time()
     with open(log_path, "w") as log:
-        process = subprocess.Popen(command, shell=True, cwd=REPO, stdout=subprocess.PIPE,
+        # bash, not /bin/sh (dash on Kaggle): job commands use bash features such as $SECONDS
+        process = subprocess.Popen(command, shell=True, executable="/bin/bash", cwd=REPO, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, errors="replace")
         for line in process.stdout:
             sys.stdout.write(line)

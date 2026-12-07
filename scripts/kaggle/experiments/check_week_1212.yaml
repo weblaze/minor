@@ -1,0 +1,48 @@
+description: >-
+  Last hours of the Kaggle week of 2026-12-05 (Arunav 2026-12-07: use them for something that helps; chose both
+  items), about 1.3 h. GPU 0: mid-run check of S3 + structure + no-repeat 30 through G-Diff on the own autoencoder at
+  step 28000 of 48000 (identification, structure, FD, near-copies, images, fresh reader), to decide whether the
+  remaining 3 sessions are worth it. GPU 1: memory and speed of next week's runs at their real batch sizes, a few
+  hundred steps each: S3 batch 64 through the spatial VAE, the vector VAE and G-Diff; soft B-cluster (K 4) on the
+  improved G-GAN at batch 64; the own autoencoder at width 128 in float32. GPU memory sampled every 10 s into
+  runs/memory.log. Every item may fail without stopping the chain.
+name: abstraction-check-week-1212
+branch: pipeline
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-gdiff-grid-s4"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-gan-r1-resume2"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  S3RUN: s3_train_s3_struct_gdo48_seed0_20261206T203806Z
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  GAN: gan_r1amp_seed0_20261121T142711Z
+setup:
+  - nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  - python -m zipfile -e {ART_ZIP} datasets/
+  - ln -s {MERT} datasets/mert_embeddings
+  - (nvidia-smi --query-gpu=index,memory.used --format=csv,noheader -l 10 > runs/memory.log 2>&1 &)
+  - cp -r {S3RUN} runs/s3_train_s3_struct_gdo48at28k_seed0_20261206T203806Z
+chains:
+  - - s3 identify --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdo48at28k --run runs/s3_train_s3_struct_gdo48at28k_seed0_20261206T203806Z || echo "identify failed"
+    - s1 evaluate --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdo48at28k --save-images --mapper runs/s3_train_s3_struct_gdo48at28k_seed0_20261206T203806Z/mapper.pt || echo "evaluate failed"
+    - s3 second_reader --generator diffusion --vae {GDIFF}/generator.pt --run runs/s3_train_s3_struct_gdo48at28k_seed0_20261206T203806Z || echo "second reader failed"
+  - - echo "test svae64 $(date +%T)"
+    - s3 train --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag svae64speed --hours 0.15 || echo "svae64 failed"
+    - echo "test vvae64 $(date +%T)"
+    - s3 train --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag vvae64speed --hours 0.15 || echo "vvae64 failed"
+    - echo "test gdiff64 $(date +%T)"
+    - s3 train --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 80 --seed 0 --tag gdo64speed --hours 0.25 || echo "gdiff64 failed"
+    - echo "test ganclu $(date +%T)"
+    - s3 train --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed 0 --tag ganclu4speed --clu-k 4 --hours 0.15 || echo "ganclu failed"
+    - echo "test ae128fp32 $(date +%T)"
+    - python methods/diffusion/train_autoencoder.py --seed 0 --channels 128 --batch-size 16 --steps 300 --adv-start 100 --tag c128fp32speed --hours 0.15 || echo "ae128 fp32 failed"
+    - echo "tests done $(date +%T)"
