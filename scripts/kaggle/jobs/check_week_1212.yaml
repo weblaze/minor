@@ -16,7 +16,7 @@ inputs:
   MERT: mert_embeddings
   ART_ZIP: abstract_art.zip
   GDIFF: diffusion_ownae_seed0_20261130T074222Z
-  S3RUN: s3_train_s3_struct_gdo48_seed0_20261206T203806Z
+  S3RUN: abstraction-s3-gdiff-run
   SVAE: s1_vae_seed0_20261110T155619Z
   VVAE: q1_vae_seed0_20261110T155658Z
   GAN: gan_r1amp_seed0_20261121T142711Z
