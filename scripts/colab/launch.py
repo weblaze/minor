@@ -270,6 +270,7 @@ def upload_inputs(session, slug, files, saved):
                 parts.append(part)
                 index += 1
         print(f"uploading {size / 1e6:.0f} MB in {len(parts)} parts")
+        run_python(session, f"import os; os.makedirs('/content/up_{slug}', exist_ok=True)")
         for part in parts:
             colab("upload", "-s", session, str(part), f"content/up_{slug}/{part.name}")
             part.unlink()
