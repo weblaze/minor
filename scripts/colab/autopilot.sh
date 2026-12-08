@@ -47,7 +47,7 @@ while [ -n "$pending" ]; do
         else next="$next $item"; fi
         continue ;;
     esac
-    job=${item%%:*}; session=${item##*:}
+    IFS=: read -r job session then <<< "$item"  # <job.yaml>:<session>[:<next job.yaml> pushed on that session]
     slug=$(python -c "import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))['name'])" "$job")
     if ! grep -q "^\[$session\]" <<< "$sessions"; then
       echo "$(date '+%m-%d %H:%M') ISSUE $slug: session $session is gone (VM lost?); last snapshot is on Drive"
@@ -62,6 +62,15 @@ while [ -n "$pending" ]; do
       echo "$(date '+%m-%d %H:%M') ENDED $slug exit $code; output in runs/colab/$slug"
     else
       echo "$(date '+%m-%d %H:%M') ISSUE $slug ended (exit $code) but the fetch failed; VM $session kept"
+      ended=1; continue
+    fi
+    if [ -n "$then" ]; then
+      gpu=$("$COLAB" sessions 2>/dev/null | sed -n "s/^\[$session\].*Hardware: \([A-Z0-9]*\).*/\1/p")
+      if $L push "$then" --gpu "${gpu:-T4}" --upload --session "$session" >/dev/null 2>&1; then
+        echo "$(date '+%m-%d %H:%M') started $then on $session"; next="$next $then:$session"
+      else
+        echo "$(date '+%m-%d %H:%M') ISSUE could not start $then on $session"
+      fi
       ended=1; continue
     fi
     others=$(on_vm "$session" "for d in /content/work/*/; do [ -f \$d/exit_code ] || echo \$d; done") || others="?"
