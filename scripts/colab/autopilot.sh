@@ -16,6 +16,11 @@ pending="$*"
 NOTES=${AUTOPILOT_NOTES:-runs/colab_autopilot_notes.log}
 declare -A lost gpus
 
+keep_busy() {  # job session: a Pro runtime whose kernel is idle is shut down after a while
+  timeout 60 $L watch "$1" --upload --session "$2" >/dev/null 2>&1
+  return 0
+}
+
 on_vm() {  # session command -> stdout, retried
   for _ in 1 2 3; do
     r=$(timeout 120 "$COLAB" ssh -s "$1" -- "$2" </dev/null 2>/dev/null) && { echo "$r"; return 0; }
@@ -56,7 +61,7 @@ while [ -n "$pending" ]; do
       # Pro runtimes end after about 12 hours or when Colab reclaims them: restart from the last pulled copy
       n=$(( ${lost[$slug]:-0} + 1 )); lost[$slug]=$n
       gpu=${gpus[$session]:-$(tr a-z A-Z <<< "${session:0:2}")}
-      if [ "$n" -le 3 ] && $L push "$job" --gpu "$gpu" --upload --session "$session" >/dev/null 2>&1; then
+      if [ "$n" -le 3 ] && $L push "$job" --gpu "$gpu" --upload --session "$session" >/dev/null 2>&1 && keep_busy "$job" "$session"; then
         echo "$(date '+%m-%d %H:%M') note: $slug lost its VM, restarted on a new $gpu from the last copy (restart $n)" >> "$NOTES"
         next="$next $item"
       else
@@ -68,10 +73,7 @@ while [ -n "$pending" ]; do
     gpus[$session]=$(sed -n "s/^\[$session\].*Hardware: \([A-Z0-9]*\).*/\1/p" <<< "$sessions")
     code=$(on_vm "$session" "cat /content/work/$slug/exit_code 2>/dev/null || echo running") || code=unreachable
     if [ "$code" = running ] || [ "$code" = unreachable ]; then
-      # a Pro runtime whose kernel is idle is shut down after a while: leave a busy watch cell on it
-      if "$COLAB" status -s "$session" 2>/dev/null | grep -q "Status: IDLE"; then
-        timeout 60 $L watch "$job" --upload --session "$session" >/dev/null 2>&1
-      fi
+      "$COLAB" status -s "$session" 2>/dev/null | grep -q "Status: BUSY" || keep_busy "$job" "$session"
       $L pull "$job" --upload --session "$session" >/dev/null 2>&1 || true
       next="$next $item"; continue
     fi
@@ -83,7 +85,7 @@ while [ -n "$pending" ]; do
     fi
     if [ -n "$then" ]; then
       gpu=$("$COLAB" sessions 2>/dev/null | sed -n "s/^\[$session\].*Hardware: \([A-Z0-9]*\).*/\1/p")
-      if $L push "$then" --gpu "${gpu:-T4}" --upload --session "$session" >/dev/null 2>&1; then
+      if $L push "$then" --gpu "${gpu:-T4}" --upload --session "$session" >/dev/null 2>&1 && keep_busy "$then" "$session"; then
         echo "$(date '+%m-%d %H:%M') started $then on $session"; next="$next $then:$session"
       else
         echo "$(date '+%m-%d %H:%M') ISSUE could not start $then on $session"
