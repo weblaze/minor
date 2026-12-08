@@ -342,6 +342,13 @@ def push(job, args, user):
     commit = git("rev-parse", f"origin/{job['branch']}")
     payload = {"name": job["name"], "repository": REPOSITORY, "branch": job["branch"], "commit": commit,
                "inputs": job.get("inputs", {}), "setup": job.get("setup", []), "commands": job["commands"]}
+    names = {key: "" for key in payload["inputs"]}
+    for command in payload["setup"] + payload["commands"]:
+        try:
+            command.format(**names)
+        except (KeyError, IndexError, ValueError) as error:
+            raise SystemExit(f"command fails the runner's str.format ({error!r}; write shell braces doubled): "
+                             f"{command[:120]}")
     source = f"JOB = {payload!r}\n" + KERNEL.read_text(encoding="utf-8")
     mode = "upload" if args.upload else "drive"
     manifest = stage(job, user, data, drive) if mode == "drive" else {}
