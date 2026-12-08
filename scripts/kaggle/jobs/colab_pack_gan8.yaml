@@ -1,0 +1,43 @@
+# The eight G-GAN confirm runs of the kill review (Arunav 2026-12-08: "a weak, dead or dropped case needs to be a confirm kill"; "yes all possible runs") side by side on one Colab G4 (RTX PRO 6000 Blackwell; speed test abstraction-colab-speed-g4: one run 0.062 s/step, eight runs 0.39 s/step each, so about 5 h for all eight): S0, S1 + no-repeat 30, the teacher and the pool teacher, each with its control, 48000 steps at batch 64 on the improved G-GAN. Commands are those of the single jobs colab_<name>.yaml; each run resumes from its own latest checkpoint, then every run is evaluated and read by the fresh reader.
+name: abstraction-colab-pack-gan8
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-gan-r1-resume2'
+datasets:
+- local/teacher-targets-f1
+- local/pool-targets
+colab_local:
+  teacher-targets-f1: runs
+  pool-targets: runs
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  TGT: teacher_targets_f1
+  TGTPOOL: pool_targets_lap
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- export OMP_NUM_THREADS=5 MKL_NUM_THREADS=5; (R=$(ls runs/s1_mapper_s0_s0gan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s1/train_mapper.py --generator gan --vae {GAN}/generator.pt --batch 64 --steps 48000 --seed 0 --variant s0 --tag s0gan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s0gan64L48.log 2>&1 & (R=$(ls runs/s1_mapper_s0_shuffled_s0shufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s1/train_mapper.py --generator gan --vae {GAN}/generator.pt --batch 64 --steps 48000 --seed 0 --variant s0_shuffled --tag s0shufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s0shufgan64L48.log 2>&1 & (R=$(ls runs/s1_mapper_s1_s1d30gan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s1/train_mapper.py --generator gan --vae {GAN}/generator.pt --batch 64 --steps 48000 --seed 0 --variant s1 --w-div 30 --tag s1d30gan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s1d30gan64L48.log
+  2>&1 & (R=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s1/train_mapper.py --generator gan --vae {GAN}/generator.pt --batch 64 --steps 48000 --seed 0 --variant shuffled --w-div 30 --tag s1d30shufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s1d30shufgan64L48.log 2>&1 & (R=$(ls runs/teach_teach_teachgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT}/targets.npz --variant teach --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag teachgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_teachgan64L48.log 2>&1 & (R=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT}/targets.npz --variant shuffled --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag teachshufgan64L48
+  --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_teachshufgan64L48.log 2>&1 & (R=$(ls runs/teach_teach_poolgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant teach --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolgan64L48.log 2>&1 & (R=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant shuffled --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolshufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolshufgan64L48.log 2>&1 & wait; grep -l Traceback runs/train_*.log && exit 1; tail -n 1 runs/train_*.log
+- M=$(ls runs/s1_mapper_s0_s0gan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag s0gan64L48 --save-images --mapper $M
+- M=$(ls runs/s1_mapper_s0_s0gan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/s1_mapper_s0_shuffled_s0shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag s0shufgan64L48 --save-images --mapper $M
+- M=$(ls runs/s1_mapper_s0_shuffled_s0shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/s1_mapper_s1_s1d30gan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag s1d30gan64L48 --save-images --mapper $M
+- M=$(ls runs/s1_mapper_s1_s1d30gan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag s1d30shufgan64L48 --save-images --mapper $M
+- M=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_teach_teachgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag teachgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_teachgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag teachshufgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolshufgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
