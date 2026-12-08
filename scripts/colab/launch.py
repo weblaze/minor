@@ -133,7 +133,7 @@ print("exit code", (work / "exit_code").read_text().strip(), flush=True)
 def colab(*args, stdin=None, check=True, capture=False):
     # an inherited stdin can leave `colab exec` waiting when the launcher runs in the background
     result = subprocess.run([COLAB, *args], input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
-                            text=True, capture_output=capture, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+                            text=True, capture_output=capture, env={**os.environ, "MSYS_NO_PATHCONV": "1", "PYTHONIOENCODING": "utf-8"})
     if check and result.returncode != 0:
         raise SystemExit(f"colab {' '.join(args[:3])} failed ({result.returncode})"
                          + (f": {result.stderr[-500:]}" if capture else ""))
