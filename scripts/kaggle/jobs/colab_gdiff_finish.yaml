@@ -6,7 +6,7 @@ kernels:
   - "{user}/abstraction-features"
   - "{user}/abstraction-aefull-diff-ownae"
   - "{user}/abstraction-gdiff-finish-s5"
-colab_exclude: ["*.png", "images"]
+colab_keep: [S3RUN]
 inputs:
   MERT: mert_embeddings
   ART_ZIP: abstract_art.zip

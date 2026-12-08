@@ -195,13 +195,15 @@ def excluded(path, patterns):
 
 def plan_inputs(job, user, data):
     """Files to place under inputs/<source>/ so that every input name resolves as on Kaggle: {relative: path}.
-    Inside a directory input, files matching `colab_exclude` (default EXCLUDE) are left out."""
+    Inside a directory input, files matching `colab_exclude` (default EXCLUDE) are left out; inputs named in
+    `colab_keep` keep their checkpoint.pt (a run to resume)."""
     folders = local_sources(job, user, data)
     roots = list(folders.values())
     by_root = {v: k for k, v in folders.items()}
-    patterns = job.get("colab_exclude", EXCLUDE)
+    keep = set(job.get("colab_keep", []))
     files = {}
-    for name in job.get("inputs", {}).values():
+    for key, name in job.get("inputs", {}).items():
+        patterns = [p for p in job.get("colab_exclude", EXCLUDE) if not (key in keep and p == "checkpoint.pt")]
         root, path = find_local(name, roots)
         source = by_root[root]
         members = [path] if path.is_file() else [p for p in path.rglob("*")

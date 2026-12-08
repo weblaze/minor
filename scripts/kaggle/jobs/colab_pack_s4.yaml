@@ -1,0 +1,39 @@
+# The four S4 confirm runs of the kill review (Arunav 2026-12-08: "a weak, dead or dropped case needs to be a confirm kill"; "also queue the g-diff finish and s4 runs on colab") side by side on one Colab G4: S4 (CAV-MAE pairing) through S1's spatial VAE and Q1's vector VAE, each with its shuffled control, 48000 steps at batch 32 (the VAE contender budget). Commands are those of the single jobs colab_<name>.yaml; each run resumes from its own latest checkpoint, then every run is evaluated, read by the fresh reader and scored by bridge_identify.
+name: abstraction-colab-pack-s4
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-s1-vae'
+- '{user}/abstraction-q1-vae'
+- '{user}/abstraction-s4-probe'
+datasets:
+- arunavganguly/abstraction-cav-mae
+colab_local:
+  abstraction-cav-mae: models/cav_mae
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- export OMP_NUM_THREADS=8 MKL_NUM_THREADS=8; (R=$(ls runs/s4_bridge_s4_s4svae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4svae32L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s4svae32L48.log 2>&1 & (R=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufsvae32L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s4shufsvae32L48.log 2>&1 & (R=$(ls runs/s4_bridge_s4_s4vvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size
+  32 --steps 48000 --seed 0 --tag s4vvae32L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s4vvae32L48.log 2>&1 & (R=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufvvae32L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_s4shufvvae32L48.log 2>&1 & wait; grep -l Traceback runs/train_*.log && exit 1; tail -n 1 runs/train_*.log
+- M=$(ls runs/s4_bridge_s4_s4svae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator spatial_vae --vae {SVAE}/vae.pt --seed 0 --tag s4svae32L48 --save-images --mapper $M
+- M=$(ls runs/s4_bridge_s4_s4svae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator spatial_vae --vae {SVAE}/vae.pt --run $(dirname $M)
+- M=$(ls runs/s4_bridge_s4_s4svae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator spatial_vae --vae {SVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4svae32L48 --run $(dirname $M)
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator spatial_vae --vae {SVAE}/vae.pt --seed 0 --tag s4shufsvae32L48 --save-images --mapper $M
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator spatial_vae --vae {SVAE}/vae.pt --run $(dirname $M)
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator spatial_vae --vae {SVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4shufsvae32L48 --run $(dirname $M)
+- M=$(ls runs/s4_bridge_s4_s4vvae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator vector_vae --vae {VVAE}/vae.pt --seed 0 --tag s4vvae32L48 --save-images --mapper $M
+- M=$(ls runs/s4_bridge_s4_s4vvae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator vector_vae --vae {VVAE}/vae.pt --run $(dirname $M)
+- M=$(ls runs/s4_bridge_s4_s4vvae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator vector_vae --vae {VVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4vvae32L48 --run $(dirname $M)
+- M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator vector_vae --vae {VVAE}/vae.pt --seed 0 --tag s4shufvvae32L48 --save-images --mapper $M
+- M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator vector_vae --vae {VVAE}/vae.pt --run $(dirname $M)
+- M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator vector_vae --vae {VVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4shufvvae32L48 --run $(dirname $M)
