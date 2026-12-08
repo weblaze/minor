@@ -1,0 +1,31 @@
+# Pool-teacher pair on one Colab T4, one run after the other: both at once ran out of the T4's 15 GB on 2026-12-08
+# (two teacher runs take 22 GB on an L4). Resumes from 10500.
+name: abstraction-colab-pack-gan8-c1
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-gan-r1-resume2'
+datasets:
+- local/teacher-targets-f1
+- local/pool-targets
+colab_local:
+  teacher-targets-f1: runs
+  pool-targets: runs
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  TGT: teacher_targets_f1
+  TGTPOOL: pool_targets_lap
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2; (R=$(ls runs/teach_teach_poolgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant teach --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolgan64L48.log 2>&1; grep -l Traceback runs/train_poolgan64L48.log && exit 1; tail -n 1 runs/train_poolgan64L48.log
+- export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2; (R=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant shuffled --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolshufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolshufgan64L48.log 2>&1; grep -l Traceback runs/train_poolshufgan64L48.log && exit 1; tail -n 1 runs/train_poolshufgan64L48.log
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolshufgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
