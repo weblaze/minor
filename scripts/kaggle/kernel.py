@@ -64,6 +64,8 @@ def main():
 
     if not REPO.exists():
         subprocess.run(["git", "clone", "--quiet", job["repository"], str(REPO)], check=True)
+    else:
+        subprocess.run(["git", "fetch", "--quiet", "origin"], cwd=REPO, check=True)
     subprocess.run(["git", "checkout", "--quiet", job["commit"]], cwd=REPO, check=True)
     if not (REPO / "runs").exists():
         os.symlink(WORK / "runs", REPO / "runs")
