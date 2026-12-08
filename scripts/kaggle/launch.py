@@ -10,6 +10,7 @@ A job is a YAML file (scripts/kaggle/jobs/) with the keys
   inputs     NAME: file or directory name searched under /kaggle/input;
              `{NAME}` in a command is replaced by the path found
   commands   shell commands run in order from the repository root
+  setup      optional shell commands run before `commands` on every attempt (see kernel.py)
   notebook   optional; true pushes the job as a notebook that is saved but not run. Kaggle gives no TPU to
              kernels run through the API, so a TPU job is started on the website: open the notebook, choose
              the accelerator, then Save Version > Save & Run All. Status and fetch work as usual.
@@ -93,7 +94,7 @@ def push(job, user, dry_run=None):
     git("fetch", "--quiet", "origin", job["branch"])
     commit = git("rev-parse", f"origin/{job['branch']}")
     payload = {"name": job["name"], "repository": REPOSITORY, "branch": job["branch"], "commit": commit,
-               "inputs": job.get("inputs", {}), "commands": job["commands"]}
+               "inputs": job.get("inputs", {}), "setup": job.get("setup", []), "commands": job["commands"]}
     tpu = str(job.get("accelerator", "")).lower().startswith("tpu")
     metadata = {
         "id": f"{user}/{slug_of(job['name'])}",

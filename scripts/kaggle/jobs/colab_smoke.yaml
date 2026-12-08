@@ -1,0 +1,20 @@
+# Test of scripts/colab/launch.py: setup commands, a short S3 run with checkpoints, and resume of the latest run.
+name: abstraction-colab-smoke
+branch: pipeline
+gpu: true
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gan-r1-resume2"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+setup:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -c 'import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.is_available())'"
+  - "[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/"
+  - "[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings"
+commands:
+  - >-
+    R=$(ls runs/s3_train_s3_struct_colabsmoke_seed0_*/checkpoint.pt 2>/dev/null | tail -1);
+    python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 400 --seed 0 --tag colabsmoke --checkpoint-every 100 ${R:+--resume $R}
