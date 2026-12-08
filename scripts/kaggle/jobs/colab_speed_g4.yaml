@@ -1,0 +1,21 @@
+# Throughput test of a Colab G4 (RTX PRO 6000 Blackwell, 96 GB, about 12.4 compute units an hour against 1.32 for a T4): seconds per step of S3 + structure + no-repeat 30 on the improved G-GAN at batch 64 (0.56 s/step on a Kaggle T4) alone, then with 4 and 8 runs side by side on the one GPU, 300 steps each.
+name: abstraction-colab-speed-g4
+branch: pipeline
+gpu: true
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gan-r1-resume2"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+setup:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/"
+  - "[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings"
+commands:
+  - >-
+    for n in 1 4 8; do start=$SECONDS;
+    for i in $(seq 1 $n); do python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed $i --tag g4n${n}r$i > runs/speed_n${n}_r$i.log 2>&1 & done;
+    (nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader -l 20 > runs/gpu_n$n.log &); wait;
+    echo "n=$n runs of 300 steps: $((SECONDS - start)) s wall"; tail -n 1 runs/gpu_n$n.log; done

@@ -69,6 +69,8 @@ def main():
                         help="repetition penalty (s3 common.TwinPenalty)")
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
+    parser.add_argument("--skip-test-eval", action="store_true",
+                        help="no test-split comparison with the teacher (targets without test tracks, pool_targets.py)")
     parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves; also saved at the end of training")
@@ -172,6 +174,9 @@ def main():
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
 
     del train_codes, train_t2, train_t1, real_latents, real_features
+    if args.skip_test_eval:
+        print(f"run directory: {log.dir}")
+        return
     mapper.eval()
     test_codes, test_t2, test_t1, test_rows = split_data("test")
     codes = test_codes.flatten(0, 1)

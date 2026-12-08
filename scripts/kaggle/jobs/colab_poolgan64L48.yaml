@@ -1,0 +1,24 @@
+# Kill review 2026-12-08 (Arunav: "a weak, dead or dropped case needs to be a confirm kill"); Colab (Arunav 2026-12-08: "yes all possible runs"). Pool teacher as named on 2026-11-25: the S2 pool assignment (pool_teach_teach_lap) as fixed targets (DINOv2 and DINO v1 of the assigned pool image, methods/gan/pool_targets.py) drawn through the improved G-GAN by teach.py, structure 1, no-repeat 30, at the G-GAN contender budget (48000 steps, batch 64); the earlier pool teacher regressed latents. Colab only (the targets file is local).
+name: abstraction-colab-poolgan64L48
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-gan-r1-resume2'
+datasets:
+- local/pool-targets
+colab_local:
+  pool-targets: runs
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  TGT: pool_targets_lap
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- R=$(ls runs/teach_teach_poolgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT}/targets.npz --variant teach --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolgan64L48 --checkpoint-every 500 --hours 22 ${R:+--resume $R}
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)

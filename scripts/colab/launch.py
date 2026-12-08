@@ -141,8 +141,9 @@ if log.exists():
 
 
 def colab(*args, stdin=None, check=True, capture=False):
-    result = subprocess.run([COLAB, *args], input=stdin, text=True, capture_output=capture,
-                            env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    # an inherited stdin can leave `colab exec` waiting when the launcher runs in the background
+    result = subprocess.run([COLAB, *args], input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
+                            text=True, capture_output=capture, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
     if check and result.returncode != 0:
         raise SystemExit(f"colab {' '.join(args[:3])} failed ({result.returncode})"
                          + (f": {result.stderr[-500:]}" if capture else ""))
