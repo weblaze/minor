@@ -1,0 +1,19 @@
+# Kill review 2026-12-08 (Arunav: "a weak, dead or dropped case needs to be a confirm kill"); Colab (Arunav 2026-12-08: "yes all possible runs"). control of colab_s1d30gan64L48 (structure term on permuted tracks).
+name: abstraction-colab-s1d30shufgan64L48
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-gan-r1-resume2'
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- R=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s1/train_mapper.py --generator gan --vae {GAN}/generator.pt --batch 64 --steps 48000 --seed 0 --variant shuffled --w-div 30 --tag s1d30shufgan64L48 --checkpoint-every 500 --hours 22 ${R:+--resume $R}
+- M=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag s1d30shufgan64L48 --save-images --mapper $M
+- M=$(ls runs/s1_mapper_shuffled_s1d30shufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)

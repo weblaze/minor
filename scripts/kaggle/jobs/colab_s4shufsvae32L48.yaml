@@ -1,0 +1,29 @@
+# Kill review 2026-12-08 (Arunav: "a weak, dead or dropped case needs to be a confirm kill"); Colab (Arunav 2026-12-08: "yes all possible runs"). control of colab_s4svae32L48. Speed test abstraction-speed-week-1212b: about 1.5 s/step at batch 48 on a T4.
+name: abstraction-colab-s4shufsvae32L48
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-s1-vae'
+- '{user}/abstraction-q1-vae'
+- '{user}/abstraction-s4-probe'
+datasets:
+- arunavganguly/abstraction-cav-mae
+colab_local:
+  abstraction-cav-mae: models/cav_mae
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- R=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufsvae32L48 --checkpoint-every 500 --hours 22 ${R:+--resume $R}
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator spatial_vae --vae {SVAE}/vae.pt --seed 0 --tag s4shufsvae32L48 --save-images --mapper $M
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator spatial_vae --vae {SVAE}/vae.pt --run $(dirname $M)
+- M=$(ls runs/s4_bridge_shuffled_s4shufsvae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator spatial_vae --vae {SVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4shufsvae32L48 --run $(dirname $M)
