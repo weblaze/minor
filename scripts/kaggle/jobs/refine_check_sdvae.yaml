@@ -1,0 +1,40 @@
+# Refine sanity check through G-Diff on the SD VAE (Arunav 2026-12-08: add to Kaggle after the 12-12 reset). The
+# own-autoencoder check (Colab, 12-08) failed at t 0 (the own autoencoder cannot reproduce the VAE images: spatial r 0.83
+# to 0.66, vector FD 402 to 859) and at t 1; the SD VAE reconstructs far better (FD 84 against 147). Same contenders,
+# same t grid; evaluation only, about 3 T4 hours. t 0 must keep the plain VAE's measures, t 1 must give G-Diff's quality.
+name: abstraction-refine-check-sdvae
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-s1-vae'
+- '{user}/abstraction-q1-vae'
+- '{user}/abstraction-gen-style-diff'
+datasets:
+- arunavganguly/abstraction-s3-vae-contenders
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  GDIFF: diffusion_sdvae_seed0_20261129T191134Z
+  MSVAE: s3_train_s3_struct_svaeL48_seed0_20261130T082132Z
+  MVVAE: s3_train_s3_struct_vvaeL48_seed0_20261130T190915Z
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- mkdir -p runs/refine
+- python methods/s1/evaluate.py --generator spatial_vae --vae {SVAE}/vae.pt --seed 0 --tag refsvaesdnone --save-images --mapper {MSVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" spatial_vae {SVAE}/vae.pt {GDIFF}/generator.pt 0 runs/refine/svae_sd_t0.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/svae_sd_t0.json --seed 0 --tag refsvaesd0 --save-images --mapper {MSVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" spatial_vae {SVAE}/vae.pt {GDIFF}/generator.pt 1 runs/refine/svae_sd_t1.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/svae_sd_t1.json --seed 0 --tag refsvaesd1 --save-images --mapper {MSVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" spatial_vae {SVAE}/vae.pt {GDIFF}/generator.pt 0.2 runs/refine/svae_sd_t0.2.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/svae_sd_t0.2.json --seed 0 --tag refsvaesd0.2 --save-images --mapper {MSVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" spatial_vae {SVAE}/vae.pt {GDIFF}/generator.pt 0.35 runs/refine/svae_sd_t0.35.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/svae_sd_t0.35.json --seed 0 --tag refsvaesd0.35 --save-images --mapper {MSVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" spatial_vae {SVAE}/vae.pt {GDIFF}/generator.pt 0.5 runs/refine/svae_sd_t0.5.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/svae_sd_t0.5.json --seed 0 --tag refsvaesd0.5 --save-images --mapper {MSVAE}/mapper.pt
+- python methods/s1/evaluate.py --generator vector_vae --vae {VVAE}/vae.pt --seed 0 --tag refvvaesdnone --save-images --mapper {MVVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" vector_vae {VVAE}/vae.pt {GDIFF}/generator.pt 0 runs/refine/vvae_sd_t0.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/vvae_sd_t0.json --seed 0 --tag refvvaesd0 --save-images --mapper {MVVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" vector_vae {VVAE}/vae.pt {GDIFF}/generator.pt 1 runs/refine/vvae_sd_t1.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/vvae_sd_t1.json --seed 0 --tag refvvaesd1 --save-images --mapper {MVVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" vector_vae {VVAE}/vae.pt {GDIFF}/generator.pt 0.2 runs/refine/vvae_sd_t0.2.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/vvae_sd_t0.2.json --seed 0 --tag refvvaesd0.2 --save-images --mapper {MVVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" vector_vae {VVAE}/vae.pt {GDIFF}/generator.pt 0.35 runs/refine/vvae_sd_t0.35.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/vvae_sd_t0.35.json --seed 0 --tag refvvaesd0.35 --save-images --mapper {MVVAE}/mapper.pt
+- python -c "import json, sys; json.dump(dict(base=sys.argv[1], base_path=sys.argv[2], gdiff=sys.argv[3], t=float(sys.argv[4])), open(sys.argv[5], 'w'))" vector_vae {VVAE}/vae.pt {GDIFF}/generator.pt 0.5 runs/refine/vvae_sd_t0.5.json && python methods/s1/evaluate.py --generator refined --vae runs/refine/vvae_sd_t0.5.json --seed 0 --tag refvvaesd0.5 --save-images --mapper {MVVAE}/mapper.pt
