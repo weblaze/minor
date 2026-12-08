@@ -8,7 +8,7 @@ from abstraction.models.spatial_vae import SpatialVAE
 class OwnAutoencoder(torch.nn.Module):
     def __init__(self, path, device):
         super().__init__()
-        state = torch.load(path, map_location=device, weights_only=True)
+        state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
         self.model = SpatialVAE(state["latent_channels"], state["base_channels"], state["blocks"])
         self.model.load_state_dict(state["model"])
         self.model.eval()

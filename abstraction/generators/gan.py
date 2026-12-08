@@ -22,7 +22,7 @@ class GANGenerator(Generator):
 
     @classmethod
     def load(cls, path, config, device):
-        state = torch.load(path, map_location=device, weights_only=True)
+        state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
         network = build_generator(state["latent_dim"], state["base_channels"], state.get("arch", "resnet"),
                                   state.get("mapping_layers", 4)).to(device)
         network.load_state_dict(state["model"])

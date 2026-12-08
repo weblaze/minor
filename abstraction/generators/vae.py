@@ -57,7 +57,7 @@ class SpatialVAEGenerator(VAEGenerator):
 
     @classmethod
     def load(cls, path, config, device):
-        state = torch.load(path, map_location=device, weights_only=True)
+        state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
         config = _vae_config(path, config)
         vae = _frozen(cls.build(config), state, device)
         return cls(vae, (config["vae"]["latent_channels"], SPATIAL_SIDE, SPATIAL_SIDE), float(state["latent_std"]))
@@ -72,7 +72,7 @@ class VectorVAEGenerator(VAEGenerator):
 
     @classmethod
     def load(cls, path, config, device):
-        state = torch.load(path, map_location=device, weights_only=True)
+        state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
         config = _vae_config(path, config)
         vae = _frozen(cls.build(config), state, device)
         return cls(vae, (config["vae"]["latent_dim"],), 1.0)

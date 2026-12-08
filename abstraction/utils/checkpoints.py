@@ -10,7 +10,7 @@ def save_checkpoint(model, path):
 
 
 def load_checkpoint(model, path, device="cpu"):
-    state = torch.load(path, map_location=device, weights_only=True)
+    state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
     model.load_state_dict(state)
     return model
 
@@ -21,7 +21,7 @@ def warm_start(model, path, device="cpu"):
     Used when a model adds parameters on top of a previously trained one
     (e.g. ConditionedImageVAE warm-started from a plain ImageVAE checkpoint).
     """
-    state = torch.load(path, map_location=device, weights_only=True)
+    state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
     result = model.load_state_dict(state, strict=False)
     if result.missing_keys:
         print(f"[warm_start] new (untrained) keys: {result.missing_keys}")

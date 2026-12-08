@@ -72,7 +72,7 @@ class DiffusionGenerator(Generator):
 
     @classmethod
     def load(cls, path, config, device):
-        state = torch.load(path, map_location=device, weights_only=True)
+        state = torch.load(path, map_location="cpu" if str(device).startswith("xla") else device, weights_only=True)
         shape = tuple(state["latent_shape"])
         model = LatentUNet(shape[0], state["base_channels"], tuple(state["mults"]), state["blocks"], state["heads"],
                            cond_dim=state.get("cond_dim", 0)).to(device)
