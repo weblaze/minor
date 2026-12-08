@@ -106,7 +106,7 @@ script.write_text(f"""
 export JOB_INPUT="{inp}" JOB_WORK="{work}" JOB_REPO="/content/repo_{slug}" PYTHONUNBUFFERED=1
 python "{job_py}" > "{work}/console.log" 2>&1 &
 pid=$!
-while kill -0 $pid 2>/dev/null; do sleep {CFG["sync_minutes"] * 60}; {sync}; done
+n=0; while kill -0 $pid 2>/dev/null; do sleep 30; n=$((n+1)); if [ $((n % {CFG["sync_minutes"] * 2})) -eq 0 ]; then {sync}; fi; done
 wait $pid; echo $? > "{work}/exit_code"; {sync}
 tar -cf "/content/out_{slug}.tar" -C /content/work "{slug}"
 """)
@@ -118,8 +118,12 @@ print("started", slug, flush=True)
 WATCH = r'''
 import pathlib, subprocess, time
 work = pathlib.Path("/content/work") / __SLUG__
+last = 0
 while not (work / "exit_code").exists():
-    time.sleep(300)
+    time.sleep(30)
+    if time.time() - last < 300:
+        continue
+    last = time.time()
     log = work / "console.log"
     tail = subprocess.run(["tail", "-n", "1", str(log)], capture_output=True, text=True).stdout.strip() if log.exists() else ""
     print(time.strftime("%H:%M"), tail[-200:], flush=True)
