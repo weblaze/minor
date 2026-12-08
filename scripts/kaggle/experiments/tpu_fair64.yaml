@@ -1,31 +1,46 @@
-description: >-
-  TPU-only job (Arunav 2026-12-08: the TPU holds work the GPUs do not repeat; "keep duplications minimum"). The
-  batch-64 fairness runs of the VAE path (Arunav 2026-12-06: batch-64 fairness runs for the VAE path), which the GPUs
-  will not run: S3 + structure + no-repeat 30 through S1's spatial VAE and through Q1's vector VAE, batch 64 (the
-  G-GAN path's batch), 48000 steps, seed 0, one after the other on one chip, 4.2 h each per session with checkpoints
-  (TPU sessions end at 9 h); later sessions resume them. Training only: identification, evaluation and the fresh
-  reader run afterwards on a GPU or the laptop. Skips training when no TPU device comes up.
+description: 'TPU-only job (Arunav 2026-12-08: the TPU holds work the GPUs do not repeat; "keep duplications minimum"; "a weak, dead or dropped case needs to be a confirm kill"). The TPU test (abstraction-tpu-check v9, 2026-12-08) showed a real v5e-8 with torch_xla 2.9.0 and 8 chips; it failed only at torch.load onto the XLA device (fixed in pipeline). Eight independent runs, one per chip, batch 64, 48000 steps, seed 0, --hours 8.0 with checkpoints every 500 steps (TPU sessions end at 9 h; later sessions resume): chips 0-1 the batch-64 fairness runs of the VAE path (S3 + structure + no-repeat 30 through S1''s spatial VAE and Q1''s vector VAE; Arunav 2026-12-06), chips 2-3 their matched shuffled controls with the structure term, chips 4-5 S0 through the vector VAE at the contender budget with its control (kill review: S0 trained 20000 steps at batch 32), chips 6-7 S1 + no-repeat 30 through the spatial VAE with its control (kill review: never run). The GPUs do not run these. Training only;
+  identification, evaluation and the fresh reader run afterwards on a GPU or the laptop. A failed run prints a line and does not fail the job, so the output stays usable as an input of the next session.'
 name: abstraction-tpu-fair64
 branch: pipeline
 gpu: false
 accelerator: TpuV5E8
 kernels:
-  - "{user}/abstraction-features"
-  - "{user}/abstraction-s1-vae"
-  - "{user}/abstraction-q1-vae"
+- '{user}/abstraction-features'
+- '{user}/abstraction-s1-vae'
+- '{user}/abstraction-q1-vae'
 inputs:
   MERT: mert_embeddings
   ART_ZIP: abstract_art.zip
   SVAE: s1_vae_seed0_20261110T155619Z
   VVAE: q1_vae_seed0_20261110T155658Z
 setup:
-  - python -m zipfile -e {ART_ZIP} datasets/
-  - ln -s {MERT} datasets/mert_embeddings
-  - ls -l /dev/accel* 2>&1 | head -3; true
-  - pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo "matched install failed"
-  - PJRT_DEVICE=TPU timeout 900 python -c "import torch, torch_xla; print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable"
+- python -m zipfile -e {ART_ZIP} datasets/
+- ln -s {MERT} datasets/mert_embeddings
+- ls -l /dev/accel* 2>&1 | head -3; true
+- pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo "matched install failed"
+- PJRT_DEVICE=TPU timeout 900 python -c "import torch, torch_xla; print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable"
 chains:
-  - - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
-    - export PJRT_DEVICE=TPU
-    - python methods/s3/train.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag svae64L48 --checkpoint-every 500 --hours 4.2
-    - python methods/s3/train.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag vvae64L48 --checkpoint-every 500 --hours 4.2
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=0 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8476 TPU_PROCESS_ADDRESSES=localhost:8476 CLOUD_TPU_TASK_ID=0
+  - s3 train --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --tag svae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 0 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=1 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8477 TPU_PROCESS_ADDRESSES=localhost:8477 CLOUD_TPU_TASK_ID=0
+  - s3 train --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --tag vvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 1 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=2 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8478 TPU_PROCESS_ADDRESSES=localhost:8478 CLOUD_TPU_TASK_ID=0
+  - s3 train --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --w-struct 1.0 --w-div 30 --tag shufsvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 2 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=3 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8479 TPU_PROCESS_ADDRESSES=localhost:8479 CLOUD_TPU_TASK_ID=0
+  - s3 train --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --w-struct 1.0 --w-div 30 --tag shufvvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 3 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=4 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8480 TPU_PROCESS_ADDRESSES=localhost:8480 CLOUD_TPU_TASK_ID=0
+  - s1 train_mapper --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s0 --tag s0vvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 4 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=5 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8481 TPU_PROCESS_ADDRESSES=localhost:8481 CLOUD_TPU_TASK_ID=0
+  - s1 train_mapper --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s0_shuffled --tag s0shufvvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 5 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=6 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8482 TPU_PROCESS_ADDRESSES=localhost:8482 CLOUD_TPU_TASK_ID=0
+  - s1 train_mapper --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s1 --w-div 30 --tag s1d30svae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 6 run failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=7 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8483 TPU_PROCESS_ADDRESSES=localhost:8483 CLOUD_TPU_TASK_ID=0
+  - s1 train_mapper --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --w-div 30 --tag s1d30shufsvae64L48 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 8.0 || echo "chip 7 run failed"
