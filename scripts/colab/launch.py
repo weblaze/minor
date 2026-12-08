@@ -355,9 +355,32 @@ def push(job, args, user):
         watch(session, slug, drive, mode)
 
 
+def notebook_cell(job, args, user):
+    """Writes the job as one notebook cell to <drive>/cells/<slug>.py, for a browser tab that keeps the runtime
+    alive (Colab Pro ends idle runtimes). In the notebook: mount Drive, then exec the file; the cell stays busy
+    until the job ends, and progress goes to Drive jobs/<slug>/ every SYNC_MINUTES."""
+    slug = slug_of(job["name"])
+    drive = Path(args.drive)
+    git("fetch", "--quiet", "origin", job["branch"])
+    commit = git("rev-parse", f"origin/{job['branch']}")
+    payload = {"name": job["name"], "repository": REPOSITORY, "branch": job["branch"], "commit": commit,
+               "inputs": job.get("inputs", {}), "setup": job.get("setup", []), "commands": job["commands"]}
+    source = f"JOB = {payload!r}\n" + KERNEL.read_text(encoding="utf-8")
+    manifest = stage(job, user, Path(args.data), drive)
+    cfg = {"slug": slug, "vm_drive": VM_DRIVE, "mode": "drive", "sources": sources_of(job, user), "manifest": manifest,
+           "source": source, "sync_minutes": SYNC_MINUTES, "input_wait": args.input_wait}
+    cell = drive / "cells" / f"{slug}.py"
+    cell.parent.mkdir(parents=True, exist_ok=True)
+    cell.write_text(WRAPPER.replace("__CFG__", repr(json.dumps(cfg))) + WATCH.replace("__SLUG__", repr(slug)),
+                    encoding="utf-8")
+    print(f"wrote {cell} ({job['branch']} {commit[:7]}); notebook cell:\n"
+          f"from google.colab import drive; drive.mount('/content/drive')\n"
+          f"exec(open('{VM_DRIVE}/cells/{slug}.py').read())")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("stage", "push", "watch", "pull", "status", "fetch", "stop"))
+    parser.add_argument("action", choices=("stage", "push", "notebook", "watch", "pull", "status", "fetch", "stop"))
     parser.add_argument("job")
     parser.add_argument("--user", default=os.environ.get("KAGGLE_USERNAME", "arunavganguly"))
     parser.add_argument("--session", default=None, help="Colab session name (default: the job slug)")
@@ -379,6 +402,8 @@ def main():
         stage(job, args.user, Path(args.data), Path(args.drive))
     elif args.action == "push":
         push(job, args, args.user)
+    elif args.action == "notebook":
+        notebook_cell(job, args, args.user)
     elif args.action == "watch":
         watch(session, slug, Path(args.drive), "upload" if args.upload else "drive")
     elif args.action == "pull":
