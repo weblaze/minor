@@ -1,0 +1,35 @@
+# Parts b and c of the G-GAN confirm pack together on one Colab G4 (Arunav 2026-12-08: "back to G4"; measured: the G4
+# packs 8 S1 runs at 12.8k steps/h each, about 20 % cheaper per step than a T4; the L4 ran the teacher at ~1.7k steps/h per run).
+# Teacher and pool teacher on the improved G-GAN with their shuffled controls, resuming from 11000 and 10500.
+name: abstraction-colab-pack-gan8-bc
+branch: pipeline
+gpu: true
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-gan-r1-resume2'
+datasets:
+- local/teacher-targets-f1
+- local/pool-targets
+colab_local:
+  teacher-targets-f1: runs
+  pool-targets: runs
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  TGT: teacher_targets_f1
+  TGTPOOL: pool_targets_lap
+setup:
+- nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+- '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
+- '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
+commands:
+- export OMP_NUM_THREADS=5 MKL_NUM_THREADS=5; (R=$(ls runs/teach_teach_teachgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT}/targets.npz --variant teach --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag teachgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_teachgan64L48.log 2>&1 & (R=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT}/targets.npz --variant shuffled --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag teachshufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_teachshufgan64L48.log 2>&1 & (R=$(ls runs/teach_teach_poolgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant teach --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolgan64L48.log 2>&1 & (R=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGTPOOL}/targets.npz --variant shuffled --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolshufgan64L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}) > runs/train_poolshufgan64L48.log 2>&1 & wait; grep -l Traceback runs/train_*.log && exit 1; tail -n 1 runs/train_*.log
+- M=$(ls runs/teach_teach_teachgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag teachgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_teachgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag teachshufgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_shuffled_teachshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_teach_poolgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator gan --vae {GAN}/generator.pt --seed 0 --tag poolshufgan64L48 --save-images --mapper $M
+- M=$(ls runs/teach_shuffled_poolshufgan64L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator gan --vae {GAN}/generator.pt --run $(dirname $M)
