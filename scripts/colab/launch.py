@@ -357,7 +357,7 @@ def push(job, args, user):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("stage", "push", "watch", "status", "fetch", "stop"))
+    parser.add_argument("action", choices=("stage", "push", "watch", "pull", "status", "fetch", "stop"))
     parser.add_argument("job")
     parser.add_argument("--user", default=os.environ.get("KAGGLE_USERNAME", "arunavganguly"))
     parser.add_argument("--session", default=None, help="Colab session name (default: the job slug)")
@@ -381,6 +381,9 @@ def main():
         push(job, args, args.user)
     elif args.action == "watch":
         watch(session, slug, Path(args.drive), "upload" if args.upload else "drive")
+    elif args.action == "pull":
+        if not pull(session, slug, Path(args.drive)):
+            raise SystemExit("no snapshot pulled")
     elif args.action == "status":
         # through the file API: a watch cell keeps the kernel busy, so `exec` would wait for it
         with tempfile.TemporaryDirectory() as folder:
