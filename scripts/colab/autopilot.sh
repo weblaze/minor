@@ -4,7 +4,8 @@
 # Every 30 minutes, for each job: if the VM has its exit_code, fetch the output, check it arrived and stop the
 # session once none of its jobs is still running; otherwise pull the progress snapshot. It exits (and prints
 # ENDED or ISSUE lines) as soon as a job ends or something goes wrong, so whoever started it is woken only then.
-# Connection drops are retried; a session that disappears is an ISSUE.
+# Connection drops are retried; a lost VM is restarted from its last pulled copy (up to 3 times) and an idle
+# kernel gets a busy watch cell, since Colab Pro shuts idle runtimes down.
 set -u
 cd "$(dirname "$0")/../.."
 export PYTHONPATH="$PWD" PYTHONIOENCODING=utf-8
@@ -12,6 +13,8 @@ COLAB=${COLAB_CLI:-colab}
 L="python scripts/colab/launch.py"
 OUT=${COLAB_OUT:-../../minor/runs/colab}
 pending="$*"
+NOTES=${AUTOPILOT_NOTES:-runs/colab_autopilot_notes.log}
+declare -A lost gpus
 
 on_vm() {  # session command -> stdout, retried
   for _ in 1 2 3; do
@@ -50,11 +53,25 @@ while [ -n "$pending" ]; do
     IFS=: read -r job session then <<< "$item"  # <job.yaml>:<session>[:<next job.yaml> pushed on that session]
     slug=$(python -c "import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))['name'])" "$job")
     if ! grep -q "^\[$session\]" <<< "$sessions"; then
-      echo "$(date '+%m-%d %H:%M') ISSUE $slug: session $session is gone (VM lost?); last snapshot is on Drive"
-      ended=1; continue
+      # Pro runtimes end after about 12 hours or when Colab reclaims them: restart from the last pulled copy
+      n=$(( ${lost[$slug]:-0} + 1 )); lost[$slug]=$n
+      gpu=${gpus[$session]:-$(tr a-z A-Z <<< "${session:0:2}")}
+      if [ "$n" -le 3 ] && $L push "$job" --gpu "$gpu" --upload --session "$session" >/dev/null 2>&1; then
+        echo "$(date '+%m-%d %H:%M') note: $slug lost its VM, restarted on a new $gpu from the last copy (restart $n)" >> "$NOTES"
+        next="$next $item"
+      else
+        echo "$(date '+%m-%d %H:%M') ISSUE $slug: session $session is gone and could not be restarted (try $n)"
+        ended=1
+      fi
+      continue
     fi
+    gpus[$session]=$(sed -n "s/^\[$session\].*Hardware: \([A-Z0-9]*\).*/\1/p" <<< "$sessions")
     code=$(on_vm "$session" "cat /content/work/$slug/exit_code 2>/dev/null || echo running") || code=unreachable
     if [ "$code" = running ] || [ "$code" = unreachable ]; then
+      # a Pro runtime whose kernel is idle is shut down after a while: leave a busy watch cell on it
+      if "$COLAB" status -s "$session" 2>/dev/null | grep -q "Status: IDLE"; then
+        timeout 60 $L watch "$job" --upload --session "$session" >/dev/null 2>&1
+      fi
       $L pull "$job" --upload --session "$session" >/dev/null 2>&1 || true
       next="$next $item"; continue
     fi
