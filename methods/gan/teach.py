@@ -41,6 +41,7 @@ from abstraction.losses.structure import distance_correlation_loss, pairwise_dis
 from abstraction.pipeline.cli import setup
 from abstraction.pipeline.data import art_dataset
 from abstraction.pipeline.features import build_dino, features_of_dataset
+from abstraction.utils.resume import load_checkpoint, save_checkpoint
 from abstraction.utils.runlog import RunLog, set_seed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "s3"))
@@ -68,6 +69,9 @@ def main():
                         help="repetition penalty (s3 common.TwinPenalty)")
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
+    parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
+    parser.add_argument("--checkpoint-every", type=int, default=None,
+                        help="steps between checkpoint.pt saves; also saved at the end of training")
     args = parser.parse_args()
     config, device = setup(args)
     hp, s3 = config["mapper"], config["s3"]
@@ -77,7 +81,8 @@ def main():
     set_seed(seed)
     config["run"] = {"variant": args.variant, "vae": str(args.vae), "targets": str(args.targets), "steps": steps,
                      "batch": batch_size, "w_v1": args.w_v1, "w_struct": args.w_struct,
-                     "w_div": args.w_div, "div_margin": args.div_margin, "code": config["audio_code"]["variant"], "generator": args.generator}
+                     "w_div": args.w_div, "div_margin": args.div_margin, "code": config["audio_code"]["variant"], "generator": args.generator,
+                     "resumed_from": args.resume}
     log = RunLog(config["paths"]["runs_dir"], f"teach_{args.variant}", config, seed)
 
     generator = load_generator(args.generator, args.vae, config, device)
@@ -113,8 +118,18 @@ def main():
     started = time.time()
     twin = TwinPenalty(args.div_bank, args.div_margin) if args.w_div > 0 else None
 
-    step = 0
-    for step in range(steps):
+    def save(at):
+        save_checkpoint(log.dir / "checkpoint.pt", at, {"mapper": mapper}, optimiser, scheduler, {"sampler": g},
+                        twin_bank=twin.bank if twin is not None else None)
+
+    start = 0
+    if args.resume:
+        start, extra = load_checkpoint(args.resume, {"mapper": mapper}, optimiser, scheduler, {"sampler": g}, device)
+        if twin is not None:
+            twin.bank = extra["twin_bank"]
+        print(f"resumed from {args.resume} at step {start}", flush=True)
+    step = start - 1
+    for step in range(start, steps):
         track = torch.randint(n_tracks, (batch_size,), generator=g).to(device)
         window = torch.randint(n_windows, (batch_size,), generator=g).to(device)
         codes, t2, t1 = train_codes[track, window], train_t2[track, window], train_t1[track, window]
@@ -146,9 +161,12 @@ def main():
             log.log(split="train", step=step + 1, loss=float(loss), **{k: float(v) for k, v in terms.items()})
         if (step + 1) % 500 == 0:
             print(f"step {step + 1}: " + " ".join(f"{k} {float(v):.3f}" for k, v in terms.items()), flush=True)
+        if args.checkpoint_every and (step + 1) % args.checkpoint_every == 0:
+            save(step + 1)
         if args.hours and time.time() - started > args.hours * 3600:
             print(f"time limit reached at step {step + 1}", flush=True)
             break
+    save(step + 1)
     torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "variant": args.variant, "seed": seed, "steps": step + 1,
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
