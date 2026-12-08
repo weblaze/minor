@@ -126,20 +126,6 @@ while not (work / "exit_code").exists():
 print("exit code", (work / "exit_code").read_text().strip(), flush=True)
 '''
 
-STATUS = r'''
-import json, pathlib, subprocess
-work = pathlib.Path("/content/work") / __SLUG__
-code = work / "exit_code"
-print("state:", ("finished, exit code " + code.read_text().strip()) if code.exists() else "running or not started")
-if (work / "job.json").exists():
-    for i, c in enumerate(json.loads((work / "job.json").read_text())["commands"]):
-        print(f"  command {i}: return code {c['returncode']}, {c['seconds']} s")
-log = work / "console.log"
-if log.exists():
-    print(subprocess.run(["tail", "-n", "5", str(log)], capture_output=True, text=True).stdout)
-'''
-
-
 def colab(*args, stdin=None, check=True, capture=False):
     # an inherited stdin can leave `colab exec` waiting when the launcher runs in the background
     result = subprocess.run([COLAB, *args], input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL,
@@ -390,7 +376,15 @@ def main():
     elif args.action == "watch":
         watch(session, slug, Path(args.drive), "upload" if args.upload else "drive")
     elif args.action == "status":
-        run_python(session, STATUS.replace("__SLUG__", repr(slug)), timeout=120)
+        # through the file API: a watch cell keeps the kernel busy, so `exec` would wait for it
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("exit_code", "job.json", "console.log"):
+                got = colab("download", "-s", session, f"content/work/{slug}/{name}", f"{folder}/{name}", check=False,
+                            capture=True)
+                if got.returncode == 0 and Path(f"{folder}/{name}").exists():
+                    text = Path(f"{folder}/{name}").read_text(errors="replace")
+                    shown = "\n".join(text.splitlines()[-8:]) if name == "console.log" else text
+                    print(f"--- {name}\n{shown}")
     elif args.action == "fetch":
         out = Path(args.data) / "runs" / "colab" / slug
         saved = Path(args.drive) / "jobs" / slug

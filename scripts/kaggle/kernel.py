@@ -31,7 +31,7 @@ MAX_DEPTH = 6
 def find_input(name):
     """Shallowest file or directory called `name` under /kaggle/input."""
     best = None
-    for root, dirs, files in os.walk(INPUT):
+    for root, dirs, files in os.walk(INPUT, followlinks=True):
         depth = len(Path(root).relative_to(INPUT).parts)
         if name in dirs or name in files:
             if best is None or depth < best[0]:
