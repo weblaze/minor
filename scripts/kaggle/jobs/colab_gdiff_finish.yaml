@@ -1,0 +1,27 @@
+# Finish S3 G-Diff (Arunav 2026-12-08: "yes finish it"): S3 + structure + no-repeat 30 through the own-autoencoder G-Diff, batch 32, 48000 steps, resumed from step 31887 (abstraction-gdiff-finish-s5; Kaggle T4s ran about 4.6 s/step, so the last 16113 steps would need about 20 Kaggle GPU hours), then identification, S1 evaluation and the fresh reader at 48000 steps.
+name: abstraction-colab-gdiff-finish
+branch: pipeline
+gpu: true
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-gdiff-finish-s5"
+colab_exclude: ["*.png", "images"]
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  OWNAE: autoencoder_c128_seed0_20261130T074222Z
+  S3RUN: s3_train_s3_struct_gdo48_seed0_20261207T201717Z
+setup:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/"
+  - "[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings"
+  - "[ -e {GDIFF}/autoencoder.pt ] || cp {OWNAE}/autoencoder.pt {GDIFF}/autoencoder.pt"
+commands:
+  - >-
+    R=$(ls runs/s3_train_s3_struct_gdo48_seed0_*/checkpoint.pt 2>/dev/null | tail -1);
+    python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdo48 --hours 22 --checkpoint-every 500 --resume ${{R:-{S3RUN}/checkpoint.pt}}
+  - "M=$(ls runs/s3_train_s3_struct_gdo48_seed0_*/mapper.pt | tail -1); python methods/s3/identify.py --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdo48at48k --run $(dirname $M)"
+  - "M=$(ls runs/s3_train_s3_struct_gdo48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator diffusion --vae {GDIFF}/generator.pt --seed 0 --tag gdo48at48k --save-images --mapper $M"
+  - "M=$(ls runs/s3_train_s3_struct_gdo48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator diffusion --vae {GDIFF}/generator.pt --run $(dirname $M)"

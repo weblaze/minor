@@ -17,4 +17,4 @@ setup:
 commands:
   - >-
     R=$(ls runs/s3_train_s3_struct_colabsmoke_seed0_*/checkpoint.pt 2>/dev/null | tail -1);
-    python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 400 --seed 0 --tag colabsmoke --checkpoint-every 100 ${R:+--resume $R}
+    python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 400 --seed 0 --tag colabsmoke --checkpoint-every 100 ${{R:+--resume $R}}

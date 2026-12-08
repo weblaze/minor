@@ -16,6 +16,6 @@ setup:
 commands:
   - >-
     for n in 1 4 8; do start=$SECONDS;
-    for i in $(seq 1 $n); do python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed $i --tag g4n${n}r$i > runs/speed_n${n}_r$i.log 2>&1 & done;
+    for i in $(seq 1 $n); do python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 300 --seed $i --tag g4n${{n}}r$i > runs/speed_n${{n}}_r$i.log 2>&1 & done;
     (nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader -l 20 > runs/gpu_n$n.log &); wait;
     echo "n=$n runs of 300 steps: $((SECONDS - start)) s wall"; tail -n 1 runs/gpu_n$n.log; done

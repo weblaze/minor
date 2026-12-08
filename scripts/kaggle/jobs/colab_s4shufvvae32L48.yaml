@@ -23,7 +23,7 @@ setup:
 - '[ -d datasets/abstract_art ] || python -m zipfile -e {ART_ZIP} datasets/'
 - '[ -e datasets/mert_embeddings ] || ln -s {MERT} datasets/mert_embeddings'
 commands:
-- R=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufvvae32L48 --checkpoint-every 500 --hours 22 ${R:+--resume $R}
+- R=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/checkpoint.pt 2>/dev/null | tail -1); python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufvvae32L48 --checkpoint-every 500 --hours 22 ${{R:+--resume $R}}
 - M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s1/evaluate.py --generator vector_vae --vae {VVAE}/vae.pt --seed 0 --tag s4shufvvae32L48 --save-images --mapper $M
 - M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s3/second_reader.py --generator vector_vae --vae {VVAE}/vae.pt --run $(dirname $M)
 - M=$(ls runs/s4_bridge_shuffled_s4shufvvae32L48_seed0_*/mapper.pt | tail -1); python methods/s4/bridge_identify.py --generator vector_vae --vae {VVAE}/vae.pt --checkpoint {CAV} --embeddings {CAVEMB} --seed 0 --tag s4shufvvae32L48 --run $(dirname $M)
