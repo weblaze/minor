@@ -37,7 +37,7 @@ from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, pairwise_distances
 from abstraction.generators import load_generator
 from abstraction.models.mapper import Mapper
-from abstraction.pipeline.cli import setup
+from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset, sample_windows
 from abstraction.pipeline.features import build_dino
 from abstraction.utils.resume import load_checkpoint, save_checkpoint
@@ -154,7 +154,9 @@ def main():
             for _ in range(n_batches):
                 codes = sample_windows(val_codes, batch_size, g)
                 index = torch.randint(real_val.shape[0], (hp["real_batch_size"],), generator=g)
-                totals += torch.stack(losses(codes, real_val[index.to(device)], None)[:3]).cpu()
+                terms = losses(codes, real_val[index.to(device)], None)[:3]
+                step_done(device)
+                totals += torch.stack(terms).cpu()
         mapper.train()
         return (totals / n_batches).tolist()
 
@@ -191,6 +193,7 @@ def main():
         scaler.step(optimiser)
         scaler.update()
         scheduler.step()
+        step_done(device)
         if step % 20 == 0:
             log.log(split="train", step=step, loss=loss, l_dist=l_dist, l_struct=l_struct, l_cycle=l_cycle,
                     **({"twin": l_twin, "twin_rate": twin_rate} if twin is not None else {}))
