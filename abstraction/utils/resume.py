@@ -55,4 +55,5 @@ def load_checkpoint(path, modules, optimiser, scheduler, generators, device):
     torch.set_rng_state(state["rng"]["torch"].cpu())
     if state["rng"]["cuda"] and torch.cuda.is_available():
         torch.cuda.set_rng_state_all([s.cpu() for s in state["rng"]["cuda"]][:torch.cuda.device_count()])
-    return state["step"], state["extra"]
+    extra = {k: v.to(device) if torch.is_tensor(v) else v for k, v in state["extra"].items()}
+    return state["step"], extra
