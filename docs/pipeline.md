@@ -184,6 +184,21 @@ Chain commands `<method> <stage> args` become `python methods/<method>/<stage>.p
 
 `scripts/kaggle/experiments/q1_mean_seeds12.yaml` reproduces `jobs/q1_mean_seeds12.yaml`; `--compare` reports no difference in metadata, setup or per-GPU commands. The only textual difference is the exit line: `exit $((r0 != 0 || r1 != 0))` instead of `exit $((r0 + r1))`, which would report success if the two return codes summed to a multiple of 256.
 
+## Kaggle TPU and Colab
+
+**Kaggle TPU v5e-8.** A job with `accelerator: TpuV5E8` runs on 8 TPU chips (16 GB each, 387 GB host memory); trainers take `--device xla`. Generate TPU jobs with `make_job.py --gpus N`, N equal to the number of chains, so that each chain gets its own process and chip (the default packs two chains per process). On XLA every training and validation step must end with `step_done(device)`, otherwise the lazy graph grows each step; checkpoints load to the CPU, so restored tensors are moved to the device (`load_checkpoint`), and final `.pt` files are saved with `to_cpu` so that they load without `torch_xla`. Kaggle allows one batch TPU session per account, queued sessions included, and a TPU session can wait many hours in the queue.
+
+**Colab.** `scripts/colab/launch.py` runs the same job files on a Colab VM (`stage`, `push`, `watch`, `status`, `fetch`, `stop`, `notebook`); the job's working folder is copied to Google Drive (`abstraction/jobs/<slug>/`) every 10 minutes, and a job pushed again resumes from that copy. Helpers:
+
+| script | use |
+|---|---|
+| `autopilot.sh <job>:<session> ...` | looks after CLI-pushed jobs: pulls progress, fetches and stops sessions at the end, restarts lost VMs |
+| `queue.sh --after ...` | runs jobs one after another on one session |
+| `guard.sh <slug>...` | runs on the VM, detached: Drive copies, a status file, final copy check, releases the VM |
+| `drivewatch.sh <slug>...` | watches browser-run jobs through their Drive folders; prints ENDED or ISSUE |
+
+Colab Pro shuts down idle runtimes and ends a runtime after 12 to 24 hours (both seen), so long jobs are run as a Drive cell from a browser tab (`notebook` writes the cell) and resumed by re-running it. Only "L4" with High RAM off gives an L4; "L4 High RAM" falls back to a T4.
+
 ## Regression check
 
 ```bash

@@ -13,6 +13,13 @@ Versioning scheme: `vX.Y.Z` — `X` = approach being delivered (v1 = approach 01
 - `scripts/kaggle/make_job.py`: Kaggle job from an experiment description (setup commands and chains of stage commands split over two GPUs); `scripts/kaggle/experiments/q1_mean_seeds12.yaml` as example
 - `scripts/regression.py`: numerical regression check over the smoke pipelines of all methods (baseline and comparison, CPU forced)
 - `docs/pipeline.md`: layout, front door, adding an audio code, bridge, generator or evaluation, experiments and jobs, regression check
+- Kaggle TPU: `--device xla` for the S3 trainer and the S1 mapper, `step_done` XLA sync, CPU saves, `accelerator` job key (`TpuV5E8`); TPU jobs `tpu_fair64*` (S3, S0 and S1 confirm runs with their controls, one chain per chip)
+- `scripts/colab/`: `launch.py` (Kaggle job files on Colab VMs, Drive or upload storage, resume from the Drive copy, `notebook` cell for browser-kept runtimes), `autopilot.sh`, `queue.sh`, `guard.sh`, `drivewatch.sh`; Colab jobs `scripts/kaggle/jobs/colab_*.yaml` for the kill-review confirm runs
+
+### Fixed (branch `pipeline`)
+- S1 mapper on XLA: graph synced every step (it grew every step and stalled the TPU session); final mapper saved on the CPU
+- Resume on XLA: restored tensor extras (the no-repeat bank) moved to the training device
+- Kaggle kernels run commands with bash (dash has no `$SECONDS`); autoencoder paths found under both Kaggle input layouts
 
 ### Changed (branch `pipeline`)
 - Q1 uses the shared audio-code transform of `abstraction/data/codes.py` (bit-identical codes); its mapper checkpoints now also store the layer indices, and checkpoints without them are still read. S1 keeps its own transform, whose float64 statistics differ from the shared one in the last bits
