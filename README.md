@@ -5,7 +5,7 @@ Research code for music-to-abstract-image generation under two constraints:
 1. No text at any point in training (no captions, no text-supervised encoders such as CLAP or CLIP).
 2. No paired data and no human labels as a training signal. Human judgement is used for evaluation only.
 
-## Status (2026-12-05)
+## Status (2026-12-10)
 
 The `main` branch holds the cleaned code base and no trained model. Since 2026-11-16 all methods are developed together on the branch [`pipeline`](https://github.com/weblaze/minor/tree/pipeline). Every run on real data, including runs with negative outcomes, is recorded in [docs/run_log.md on `base`](https://github.com/weblaze/minor/blob/base/docs/run_log.md).
 
@@ -14,7 +14,7 @@ Data: FMA-small (8,000 music clips of 30 s) and about 5,800 abstract paintings f
 | Phase | State |
 |---|---|
 | 1: structure transfer with a VAE and with retrieval of real paintings (S0, S1, Q1, F1, S2) | Experiments complete; write-up in progress |
-| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; a diffusion generator (G-Diff) is built; every bridge is being run through VAE, GAN and diffusion generators and the results compared |
+| 2: S4 and S3, with a GAN first, then other generators | GAN stage complete; a diffusion generator (G-Diff) is built; every bridge is being run through VAE, GAN and diffusion generators and the results compared. Since 2026-12-08 a route is dropped only after a confirmed negative result (strongest generators, matched control, two seeds); these confirm runs are in progress on Kaggle (GPU and TPU) and Colab |
 | 2.5 and 3: orientation, clusters, time, human-made signals | Orientation and cluster alignment partly tested; the rest not started |
 
 Since 2026-11-22 a candidate system must draw its image. Methods that pick an existing painting are kept as references and teachers, not as candidates.
@@ -43,6 +43,8 @@ From one or two seeds, or from a single check:
 - A drawn image carries its track as a whole (palette, layout, texture), not through a small symbol: hiding the centre of the image or blurring fine detail leaves identification unchanged.
 - Refining drawn images with a diffusion model, in the form tried, made structure, closeness to art and variety all worse.
 - Among the systems that draw their image, there is no single leader. Drawing through the GAN gives the most art-like images and less repetition, but keeps less of the music; drawing through the VAE keeps far more of the music but gives blob-like images and more repetition.
+- On VAE-drawn images, a fresh reader identifies tracks as well for shuffled controls as for real runs, so there it is not evidence; on that path the comparison with matched controls rests on structure and identification margins.
+- Routes that looked weak earlier are not all dead at a matched budget: a simpler distance-matching mapping (S1 with a repetition penalty) keeps strong structure through both the GAN and the VAE generators, at a clear cost in realism.
 - The diffusion generator, trained on its own, gives the most painting-like samples of the generators tried and does not copy training paintings. Driving it with the bridges is under way.
 
 ## Not yet shown
