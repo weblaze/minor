@@ -40,7 +40,7 @@ from abstraction.models.mapper import Mapper
 from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset, sample_windows
 from abstraction.pipeline.features import build_dino
-from abstraction.utils.resume import load_checkpoint, save_checkpoint
+from abstraction.utils.resume import load_checkpoint, save_checkpoint, to_cpu
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import base_parser, build_mapper, code_dim, encode_images, generate, latent_dim, run_name
@@ -207,7 +207,7 @@ def main():
             break
 
     save(step + 1)
-    torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
+    torch.save({"model": to_cpu(mapper.state_dict()), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "variant": args.variant, "seed": seed, "steps": step + 1,
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
     print(f"run directory: {log.dir}")
