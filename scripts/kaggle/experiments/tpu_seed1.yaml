@@ -1,0 +1,47 @@
+description: 'Second seeds (seed 1) of the six TPU confirm runs kept after the 2026-12-11 kill review (Arunav: push the runs, with a kill switch at 05:30 IST, when the weekly TPU quota resets). Chips 0-3: S3 + structure + no-repeat 30 through S1''s spatial VAE and Q1''s vector VAE at batch 64 and their shuffled controls with the structure term; chips 4-5: S1 + no-repeat 30 through the spatial VAE (kept by Arunav as a possible creative direction) and its control. 48000 steps, seed 1, checkpoints every 500. Kill switch: each run trains for at most min(7.4 h, time left until 23:45 UTC = 05:15 IST) and is wrapped in timeout; if the session starts after 23:30 UTC (05:00 IST) setup skips the installs and nothing trains, so the job cannot spend next week''s TPU hours beyond a few minutes. Training only.'
+name: abstraction-tpu-seed1
+branch: pipeline
+gpu: false
+accelerator: TpuV5E8
+kernels:
+- '{user}/abstraction-features'
+- '{user}/abstraction-s1-vae'
+- '{user}/abstraction-q1-vae'
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+setup:
+- 'mkdir -p runs; [ $(date +%s) -lt $(date -d 2026-12-11T23:30:00Z +%s) ] || { touch runs/too_late; echo "started after the 05:00 IST cut-off: kill switch, nothing will train"; }'
+- '[ -f runs/too_late ] || ( python -m zipfile -e {ART_ZIP} datasets/ )'
+- ln -s {MERT} datasets/mert_embeddings
+- ls -l /dev/accel* 2>&1 | head -3; true
+- '[ -f runs/too_late ] || ( pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet "libtpu==0.0.21.1" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo "matched install failed" )'
+- nohup sh -c 'while true; do echo $(date +%H:%M) $(free -m | sed -n 2p); sleep 300; done' > runs/mem.log 2>&1 < /dev/null &
+- '[ -f runs/too_late ] || ( PJRT_DEVICE=TPU timeout 900 python -c "import torch, torch_xla; print(''device'', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())" && touch runs/tpu_ok || echo "torch_xla not usable" )'
+chains:
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=0 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8476 TPU_PROCESS_ADDRESSES=localhost:8476 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s3/train.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag svae64L48 || echo "chip 0 run stopped or failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=1 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8477 TPU_PROCESS_ADDRESSES=localhost:8477 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s3/train.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag vvae64L48 || echo "chip 1 run stopped or failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=2 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8478 TPU_PROCESS_ADDRESSES=localhost:8478 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s3/train.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag shufsvae64L48 || echo "chip 2 run stopped or failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=3 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8479 TPU_PROCESS_ADDRESSES=localhost:8479 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s3/train.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag shufvvae64L48 || echo "chip 3 run stopped or failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=4 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8480 TPU_PROCESS_ADDRESSES=localhost:8480 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s1/train_mapper.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30svae64L48 || echo "chip 4 run stopped or failed"
+- - '[ -f runs/tpu_ok ] || { echo "no tpu device, skipping training"; exit 0; }'
+  - export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=5 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8481 TPU_PROCESS_ADDRESSES=localhost:8481 CLOUD_TPU_TASK_ID=0
+  - 'H=$(awk -v d=$(date -d 2026-12-11T23:45:00Z +%s) -v n=$(date +%s) ''BEGIN{h=(d-n)/3600; if(h>7.4)h=7.4; printf "%.3f", h}''); echo "training hours before the 05:15 IST stop: $H"; if awk -v h=$H ''BEGIN{exit !(h<0.1)}''; then echo "past the 05:30 IST kill switch, not training"; exit 0; fi'
+  - timeout $(awk -v h=$H 'BEGIN{printf "%d", h*3600+600}') python methods/s1/train_mapper.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30shufsvae64L48 || echo "chip 5 run stopped or failed"
