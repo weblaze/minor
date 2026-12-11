@@ -5,7 +5,7 @@ network predicts the target network's projection; the target is an EMA of the
 online weights. No negative pairs needed. Augmentations follow the paper:
 log-mixup-exp with a memory bank of past samples, plus random resize crop.
 
-Untrained as of v0.3.0.
+Untrained as of v0.2.2.
 """
 import random
 
