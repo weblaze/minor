@@ -6,25 +6,134 @@ Versioning scheme: `vX.Y.Z` — `X` = approach being delivered (v1 = approach 01
 
 ## [Unreleased]
 
-### Added (branch `pipeline`)
+## [0.10.0] - 2026-12-11
+
+Branch `pipeline`.
+
+Kill-review confirm runs on Kaggle TPU and Colab.
+
+### Added
+- Kaggle TPU: `--device xla` for the S3 trainer and the S1 mapper, an `accelerator` job key (`TpuV5E8`), and TPU jobs that run one independent run per v5e chip (`tpu_fair64*`)
+- `scripts/colab/`: `launch.py` runs Kaggle job files on Colab VMs, with Drive or upload storage, resume from the Drive copy and a `notebook` cell for browser-kept runtimes; also `autopilot.sh`, `queue.sh`, `guard.sh` and `drivewatch.sh`
+- Confirm-run jobs, each with a matched control (and second seeds where planned), on Kaggle GPU and TPU and on Colab: S0 and S1 + no-repeat on the improved G-GAN, S4 on both VAEs, the teacher and the pool teacher, refine sanity checks, and the S3 G-Diff finish
+- Soft B-cluster per-group feature term for the S3 and Q1 trainers
+- Controls: `s0_shuffled` in the S1 trainer; the S3 shuffled control takes the structure term when `--w-struct` is given
+- Teacher trainer: checkpoint and resume, `--skip-test-eval`; `pool_targets.py` builds teacher targets from the S2 pool assignment
+- S1 mapper: `--batch` and the no-repeat penalty
+- Music-to-visual readout analysis; S4 speed and memory test through the VAEs and G-Diff
+- Kaggle notebook jobs saved unrun for TPU runs, with a preflight cell
+
+### Fixed
+- S1 mapper on XLA: the graph is synced every step (it grew every step and stalled the TPU session); the final mapper is saved on the CPU
+- Resume on XLA: restored tensor extras (the no-repeat bank) move to the training device; generators load checkpoints on the CPU when the device is a TPU
+- Kaggle: commands run in bash; the accelerator is chosen with the push flag; a refused push counts as a failure; the own autoencoder is found under both input layouts; torch_xla and libtpu versions pinned for the TPU image
+- Colab: shell braces escaped for the runner's `str.format`; UTF-8 output on Windows; job ends noticed within 30 s
+
+## [0.9.1] - 2026-12-04
+
+Branch `pipeline`.
+
+### Added
+- Refined generator: the VAE draws and G-Diff refines
+- Exact checkpoint/resume for the S1, S3, S4 and Q1 trainers
+- Chunked G-Diff plug-in decode spread over every visible GPU
+- G-Diff plug-in profiler and occlusion/blur probes for the fresh reader
+- Kaggle jobs: the drawer and S3 through G-Diff, a speed and memory test, and session 1 of the diffusion grid
+
+### Fixed
+- Q1 latent term for spatial latents
+- Refine decodes in chunks of 8 so fresh-reader runs fit a 4 GB GPU
+
+## [0.9.0] - 2026-12-01
+
+Branch `pipeline`.
+
+### Added
+- G-Diff: latent flow matching, first on Stable Diffusion VAE latents, then on an own autoencoder trained on the art collection only
+- G-Diff as a generator for every bridge (`--generator diffusion`); picker-to-drawer G-Diff conditioned on DINOv2
+- StyleGAN2-style generator with a projected discriminator on DINO v1 for the G-GAN
+- Mixed precision for the own autoencoder; Kaggle jobs for it and for the second seed of the best drawing system
+
+### Fixed
+- VAE generators build the network from the config saved with the checkpoint
+- The own autoencoder decodes in float32 under `--amp`; VQGAN-style batch-norm patch discriminator
+- Style generator input varies with z; its mapping trains at full learning rate
+
+## [0.8.0] - 2026-11-28
+
+Branch `pipeline`.
+
+### Added
+- Repetition penalty (bank-based for S3 and the drawer; no-repeat for Q1) and a twin-share measure in evaluation
+- Drawer taught by S2 over a GAN pool; B-anchor by code reflection
+- Picker-to-drawer mapper trained on F1 descriptions read by DINOv2 and DINO v1
+- R3GAN relativistic pairing loss and R2 penalty option for the G-GAN
+- Checks for duplicate paintings across splits, FD of distinct paintings, and Q1 axis orientation
+- Kaggle job: S3 with structure term and penalty at batch 64, and the R3GAN G-GAN
+
+## [0.7.0] - 2026-11-22
+
+Branch `pipeline`.
+
+### Added
+- S3: mapper and reader trained together on the G-GAN, a structure term, window consistency, and a second-reader check with a fresh reader on DINO v1
+- S4: bridge through the G-GAN trained against the frozen CAV-MAE; `q1_anchor` variant with a weak audio-visual term
+- S2 out of sample: match training tracks, place test tracks (kNN or ridge), joint one-to-one assignment, a GAN image pool as gallery, B-cluster and B-anchor
+- F1: B-anchor and B-cluster
+- G-GAN reach test (latent search towards held-out painting descriptions)
+- Kaggle jobs for S3, S4, S1 and Q1 through the G-GAN
+
+### Fixed
+- Default CAV-MAE embedding paths resolve from the repository root
+- S2 oriented starts survive in B-anchor (low start epsilon, fused GW)
+
+## [0.6.0] - 2026-11-19
+
+Branch `pipeline`.
+
+### Added
+- G-GAN as a generator for the S1 and Q1 bridges, with prior samples as latent reference; mixed precision and resumable checkpoints
+- S2: blind matching of tracks and paintings by entropic Gromov-Wasserstein
+- S4: CAV-MAE encoder, embedding extraction, a probe of natural audio-visual similarity, and D-S4 scoring of mapping orientations
+- Material for the human judging page
+
+### Fixed
+- S2 orientations recomputed with the F1 principal-axis sign convention
+- Judging trials store run names instead of local paths
+
+## [0.5.1] - 2026-11-15
+
+Branch `pipeline`.
+
+### Added
+- Unconditional GAN generator of abstract art (G-GAN) and its Kaggle job
+
+### Fixed
+- Residual generator and discriminator; training data held in memory
+
+## [0.5.0] - 2026-11-15
+
+All methods on one branch (`pipeline`).
+
+### Added
 - All methods on one branch; `abstraction/pipeline/`: shared parser and setup, run names, MERT layers and splits, audio codes, art datasets and synthetic smoke data, DINOv2 builder and feature extraction, structure and distribution scores, genre leakage. The method `common.py` files keep only method-specific code. Numbers of every smoke run unchanged (`scripts/regression.py`)
 - `abstraction/generators/`: generator interface (load, decode to [-1, 1], latent shape, latent scale, optional encode) with the S1 spatial VAE and the Q1 vector VAE as implementations; `--generator` option of the S1 and Q1 stages that load a VAE (default: the method's VAE)
 - `scripts/run.py`: one front door, `python scripts/run.py <method> <stage> [args...]`, `--list`
 - `scripts/kaggle/make_job.py`: Kaggle job from an experiment description (setup commands and chains of stage commands split over two GPUs); `scripts/kaggle/experiments/q1_mean_seeds12.yaml` as example
 - `scripts/regression.py`: numerical regression check over the smoke pipelines of all methods (baseline and comparison, CPU forced)
 - `docs/pipeline.md`: layout, front door, adding an audio code, bridge, generator or evaluation, experiments and jobs, regression check
-- Kaggle TPU: `--device xla` for the S3 trainer and the S1 mapper, `step_done` XLA sync, CPU saves, `accelerator` job key (`TpuV5E8`); TPU jobs `tpu_fair64*` (S3, S0 and S1 confirm runs with their controls, one chain per chip)
-- `scripts/colab/`: `launch.py` (Kaggle job files on Colab VMs, Drive or upload storage, resume from the Drive copy, `notebook` cell for browser-kept runtimes), `autopilot.sh`, `queue.sh`, `guard.sh`, `drivewatch.sh`; Colab jobs `scripts/kaggle/jobs/colab_*.yaml` for the kill-review confirm runs
+- F1: combination sweep, a validation-selected sweep, orientation across seeds, an unattended batch queue
+- Q1: jobs for seeds 1 and 2 and the control variants on the mean code
+- Results collector and smoke runner; revised roadmap (phases 1, 2, 2.5, 3)
 
-### Fixed (branch `pipeline`)
-- S1 mapper on XLA: graph synced every step (it grew every step and stalled the TPU session); final mapper saved on the CPU
-- Resume on XLA: restored tensor extras (the no-repeat bank) moved to the training device
-- Kaggle kernels run commands with bash (dash has no `$SECONDS`); autoencoder paths found under both Kaggle input layouts
-
-### Changed (branch `pipeline`)
+### Changed
 - Q1 uses the shared audio-code transform of `abstraction/data/codes.py` (bit-identical codes); its mapper checkpoints now also store the layer indices, and checkpoints without them are still read. S1 keeps its own transform, whose float64 statistics differ from the shared one in the last bits
 - `abstraction/data/codes.py`: a transform without layer indices (Q1 checkpoints written before this change) applies to all layers
 - `methods/q1/data.py` removed; its contents are in `abstraction/pipeline/data.py` and `abstraction/data/codes.py`
+
+## Method-branch snapshots - 2026-11-13
+
+Tags `base-v0.1.0`, `s1-v0.1.0`, `q1-v0.1.0`, `f1-v0.1.0` (pre-releases).
 
 ### Added (branch `base`)
 - Frozen encoders: MERT-v1-95M (per-layer, time-averaged) and DINOv2 ViT-S/14 (differentiable with respect to the image)
