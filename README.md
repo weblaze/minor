@@ -124,7 +124,7 @@ The meaning of every identifier is in [docs/roadmap.md on `base`](https://github
 - v0.1 (2025) trained a mapping network with a mean-squared error between audio and image latents that were paired by dataset index, i.e. at random. Such an objective converges to the mean image latent.
 - v0.2 and v0.3 (2026) added a latent-diffusion scaffold conditioned on CLAP, with pseudo-pairs built from mood words. This used a text-supervised encoder and was never trained.
 
-v0.4.0 removes the code that used text-supervised models, the code with known defects, the plotting scripts that produced simulated curves, and the stale checkpoints. All of it remains in the git history (last commit before the cleanup: `ff46080`). The list of removals is in [CHANGELOG.md](CHANGELOG.md).
+v0.3.0 (formerly v0.4.0) removes the code that used text-supervised models, the code with known defects, the plotting scripts that produced simulated curves, and the stale checkpoints. All of it remains in the git history (last commit before the cleanup: `ff46080`). The list of removals is in [CHANGELOG.md](CHANGELOG.md).
 
 ## What is in the repository
 
@@ -155,7 +155,7 @@ All methods are developed on one branch since 2026-11-16; the earlier method bra
 
 ## Versioning
 
-Releases of `main` are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md)). Snapshots of a method branch are tagged `<method>-vX.Y.Z` (`base-`, `s1-`, `q1-`, `f1-`) and published as pre-releases. Tags `v0.5.0` to `v0.9.1` mark stages of the working branch `pipeline` (phase 1 complete, G-GAN, S2/S3/S4, G-Diff); their tag messages list the content. Each run in the run log names the commit it was made from.
+Releases are tagged `vX.Y.Z` (see [CHANGELOG.md](CHANGELOG.md) and the GitHub releases). `X` counts stable, proven winners or breakthroughs (none yet, so `X` is 0), `Y` a new method, generator or bridge, or a substantial fix, `Z` runs, clean-ups and minor fixes. Tags up to `v0.3.1` are on `main`, `v0.4.0` to `v0.7.0` mark the first real-data runs of `base`, S1, Q1 and F1, and `v0.7.1` onwards mark stages of the working branch `pipeline`. Each run in the run log names the commit it was made from.
 
 ## Setup
 
