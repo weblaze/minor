@@ -1,15 +1,15 @@
 # Changelog
 
-Versioning scheme: `vX.Y.Z` — `X` = approach being delivered (v1 = approach 01, v2 = approach 02, …),
-`Y` = substantial addition or fix within that approach, `Z` = minor fixes and small additions.
-`v0.x` = pre-approach foundation work. Each release gets an annotated git tag.
+Versioning scheme: `vX.Y.Z` — `X` = a stable, proven winner, method or breakthrough (none yet, so `X` is 0), `Y` = a new method, generator or bridge, or a substantial fix, `Z` = runs, clean-ups, docs and minor fixes. Each release gets an annotated git tag. Renumbered on 2026-12-11; the old numbers are listed under each heading.
 
 ## [Unreleased]
 
 ### Changed
 - README: phase table, progress since 2026-11-14 (pipeline branch, G-GAN, S2, S4, judging page), documentation of the `pipeline` branch
 
-## [0.10.0] - 2026-12-11
+## [0.13.1] - 2026-12-11
+
+Formerly `v0.10.0`.
 
 Branch `pipeline`.
 
@@ -32,7 +32,9 @@ Kill-review confirm runs on Kaggle TPU and Colab.
 - Kaggle: commands run in bash; the accelerator is chosen with the push flag; a refused push counts as a failure; the own autoencoder is found under both input layouts; torch_xla and libtpu versions pinned for the TPU image
 - Colab: shell braces escaped for the runner's `str.format`; UTF-8 output on Windows; job ends noticed within 30 s
 
-## [0.9.1] - 2026-12-04
+## [0.13.0] - 2026-12-04
+
+Formerly `v0.9.1`.
 
 Branch `pipeline`.
 
@@ -47,7 +49,9 @@ Branch `pipeline`.
 - Q1 latent term for spatial latents
 - Refine decodes in chunks of 8 so fresh-reader runs fit a 4 GB GPU
 
-## [0.9.0] - 2026-12-01
+## [0.12.0] - 2026-12-01
+
+Formerly `v0.9.0`.
 
 Branch `pipeline`.
 
@@ -62,7 +66,9 @@ Branch `pipeline`.
 - The own autoencoder decodes in float32 under `--amp`; VQGAN-style batch-norm patch discriminator
 - Style generator input varies with z; its mapping trains at full learning rate
 
-## [0.8.0] - 2026-11-28
+## [0.11.0] - 2026-11-28
+
+Formerly `v0.8.0`.
 
 Branch `pipeline`.
 
@@ -74,7 +80,9 @@ Branch `pipeline`.
 - Checks for duplicate paintings across splits, FD of distinct paintings, and Q1 axis orientation
 - Kaggle job: S3 with structure term and penalty at batch 64, and the R3GAN G-GAN
 
-## [0.7.0] - 2026-11-22
+## [0.10.0] - 2026-11-22
+
+Formerly `v0.7.0`.
 
 Branch `pipeline`.
 
@@ -90,7 +98,9 @@ Branch `pipeline`.
 - Default CAV-MAE embedding paths resolve from the repository root
 - S2 oriented starts survive in B-anchor (low start epsilon, fused GW)
 
-## [0.6.0] - 2026-11-19
+## [0.9.0] - 2026-11-19
+
+Formerly `v0.6.0`.
 
 Branch `pipeline`.
 
@@ -104,7 +114,9 @@ Branch `pipeline`.
 - S2 orientations recomputed with the F1 principal-axis sign convention
 - Judging trials store run names instead of local paths
 
-## [0.5.1] - 2026-11-15
+## [0.8.0] - 2026-11-15
+
+Formerly `v0.5.1`.
 
 Branch `pipeline`.
 
@@ -114,7 +126,9 @@ Branch `pipeline`.
 ### Fixed
 - Residual generator and discriminator; training data held in memory
 
-## [0.5.0] - 2026-11-15
+## [0.7.1] - 2026-11-15
+
+Formerly `v0.5.0`.
 
 All methods on one branch (`pipeline`).
 
@@ -134,11 +148,34 @@ All methods on one branch (`pipeline`).
 - `abstraction/data/codes.py`: a transform without layer indices (Q1 checkpoints written before this change) applies to all layers
 - `methods/q1/data.py` removed; its contents are in `abstraction/pipeline/data.py` and `abstraction/data/codes.py`
 
-## Method-branch snapshots - 2026-11-13
+## [0.7.0] - 2026-11-13
 
-Tags `base-v0.1.0`, `s1-v0.1.0`, `q1-v0.1.0`, `f1-v0.1.0` (pre-releases).
+Formerly `f1-v0.1.0`. F1, branch `f1-feature`.
 
-### Added (branch `base`)
+### Added
+- F1: mapping from audio codes to DINOv2 features, nearest-painting retrieval, staged diagnosis, evaluation with pixel-based feature sets
+
+## [0.6.0] - 2026-11-13
+
+Formerly `q1-v0.1.0`. Q1, branch `q1-structure`.
+
+### Added
+- Q1: vector-latent VAE, sampleability gate, audio-code transforms (standardised, whitened), Stage 0 diagnostics D1 to D3, PCA-alignment and retrieval baselines, mapping trained with feature-space and latent sliced Wasserstein, distance-correlation and neighbour-distribution losses, variants `no_local`, `no_global`, `no_feat` and `shuffled`, evaluation, seed-agreement script, method description in `methods/q1/README.md`
+- `--code` option; Kaggle jobs for the KL-weight sweep, the code swap and the standardised code
+
+## [0.5.0] - 2026-11-13
+
+Formerly `s1-v0.1.0`. S1, branch `s1-structure`.
+
+### Added
+- S1: spatial VAE (GroupNorm, residual blocks), mapping trained with latent sliced Wasserstein and distance-correlation losses, variants `s1`, `s0`, `s1_cycle` and `shuffled`, evaluation script, method description in `methods/s1/README.md`
+- `--code` option: mean, standardised or whitened audio code
+
+## [0.4.0] - 2026-11-13
+
+Formerly `base-v0.1.0`. Shared foundation, branch `base`.
+
+### Added
 - Frozen encoders: MERT-v1-95M (per-layer, time-averaged) and DINOv2 ViT-S/14 (differentiable with respect to the image)
 - Audio windowing, hash-based train/val/test splits, embedding shards, extraction scripts
 - Losses: distance-correlation, sliced Wasserstein
@@ -153,27 +190,18 @@ Tags `base-v0.1.0`, `s1-v0.1.0`, `q1-v0.1.0`, `f1-v0.1.0` (pre-releases).
 - `scripts/results.py`: one table of all evaluated runs of all methods (`docs/results.md`, `docs/results.csv`) and agreement between runs
 - `scripts/smoke.py`: smoke pipeline of every method on a branch
 
-### Added (branch `s1-structure`)
-- S1: spatial VAE (GroupNorm, residual blocks), mapping trained with latent sliced Wasserstein and distance-correlation losses, variants `s1`, `s0`, `s1_cycle` and `shuffled`, evaluation script, method description in `methods/s1/README.md`
-- `--code` option: mean, standardised or whitened audio code
+## [0.3.1] - 2026-11-13
 
-### Added (branch `q1-structure`)
-- Q1: vector-latent VAE, sampleability gate, audio-code transforms (standardised, whitened), Stage 0 diagnostics D1 to D3, PCA-alignment and retrieval baselines, mapping trained with feature-space and latent sliced Wasserstein, distance-correlation and neighbour-distribution losses, variants `no_local`, `no_global`, `no_feat` and `shuffled`, evaluation, seed-agreement script, method description in `methods/q1/README.md`
-- `--code` option; Kaggle jobs for the KL-weight sweep, the code swap and the standardised code
-
-### Added (branch `f1-feature`)
-- F1: mapping from audio codes to DINOv2 features, nearest-painting retrieval, staged diagnosis, evaluation with pixel-based feature sets
-
-## [0.4.1] - 2026-11-13
+Formerly `v0.4.1`.
 
 ### Added
 - `CITATION.cff`
 - README: status of the experiments (qualitative), versioning scheme, authors, licence statement
 
-### Tags
-- Method-branch snapshots are tagged `<method>-vX.Y.Z` and published as pre-releases: `base-v0.1.0`, `s1-v0.1.0`, `q1-v0.1.0` (first runs on real data, seed 0).
 
-## [0.4.0] - 2026-11-10
+## [0.3.0] - 2026-11-10
+
+Formerly `v0.4.0`.
 
 Cleanup after the 2026-11 audit. Removed code remains in the git history (last commit before the cleanup: `ff46080`).
 
@@ -206,7 +234,9 @@ Cleanup after the 2026-11 audit. Removed code remains in the git history (last c
 - Dependencies reduced to those used by the remaining code
 - Placeholder author email removed from `pyproject.toml`
 
-## [0.3.0] — 2026-06-11
+## [0.2.1] — 2026-06-11
+
+Formerly `v0.3.0`.
 
 Foundation restructure: modular core package + one subdirectory per approach.
 
@@ -236,4 +266,10 @@ Foundation restructure: modular core package + one subdirectory per approach.
 
 ## [0.2.0] — earlier
 
+Formerly `v0.2.0-latent-diffusion`.
+
 - Codebase foundation, wandb tracking, latent diffusion pipeline with CLAP conditioning, parallel training scripts.
+
+## [0.1.0] - 2025-04-22
+
+- First mapping network between audio and image latents. Archived in 0.2.1 and removed in 0.3.0: its mapping was trained on random audio–image pairs (pairing by dataset index).

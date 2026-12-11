@@ -18,4 +18,4 @@ python approaches/03_byol_a_encoder/extract_byol_features.py
 
 `extract_byol_features.py` writes one 512-d embedding per track to `datasets/byol_features/`.
 
-The former evaluation script (`eval_encoder.py`) was removed in v0.4.0. It read genre labels from folder names; FMA-small folders are numbered, so its linear probe did not measure genre separability.
+The former evaluation script (`eval_encoder.py`) was removed in v0.3.0. It read genre labels from folder names; FMA-small folders are numbered, so its linear probe did not measure genre separability.
