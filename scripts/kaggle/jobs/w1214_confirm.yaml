@@ -1,0 +1,47 @@
+# Week of 2026-12-12, session B (Arunav 2026-12-14: "first run all pending evaluations etc"): the unfinished confirm runs. GPU 0, one after the other: the pool-teacher shuffled control from its Colab checkpoint (step 45000 of 48000), the matched control of the k64L48 G-GAN contender (shufk64L48, from step 20084), then the start of S4 through Q1's vector VAE. GPU 1: the contender's second seed (k64L48 seed 1, from step 19829), then the shuffled control of S4 through S1's spatial VAE. A failed run does not stop the chain; the job ends with an error only if every run on both GPUs failed. Training only; evaluation on the laptop.
+name: abstraction-w1214-confirm
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-pool-control
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gan-r1-resume2"
+  - "{user}/abstraction-k64-ctrl-seed1"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-s4-probe"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  POOLCK: poolshuf_checkpoint.pt
+  POOLTGT: pool_targets.npz
+  K64S: s3_train_s3_struct_k64L48_seed1_20261208T093419Z
+  K64C: s3_train_shuffled_shufk64L48_seed0_20261208T093419Z
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0; ok=1;
+    python methods/gan/teach.py --vae {GAN}/generator.pt --targets {POOLTGT} --variant shuffled --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag poolshufgan64L48 --checkpoint-every 500 --hours 3.5 --resume {POOLCK} && ok=0 || echo "FAILED pool control";
+    python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 0 --tag shufk64L48 --checkpoint-every 500 --hours 5.0 --resume {K64C}/checkpoint.pt && ok=0 || echo "FAILED shufk64";
+    python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4vvae32L48 --checkpoint-every 500 --hours 3.0 && ok=0 || echo "FAILED s4 vvae";
+    exit $ok
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1; ok=1;
+    python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --tag k64L48 --checkpoint-every 500 --hours 5.0 --resume {K64S}/checkpoint.pt && ok=0 || echo "FAILED k64 seed1";
+    python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufsvae32L48 --checkpoint-every 500 --hours 5.5 && ok=0 || echo "FAILED s4 svae control";
+    exit $ok
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    grep -h FAILED runs/gpu0.log runs/gpu1.log;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
