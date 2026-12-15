@@ -1,0 +1,38 @@
+# Leftovers, session B: S4 vector VAE 9960 -> 48000 (about 11.4 h) and S4 spatial VAE real 35069 -> 48000 (about 4.1 h).
+name: abstraction-w1214-resume-b
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-w1214-gdiff-s4"
+  - "{user}/abstraction-w1214-confirm"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-s4-probe"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  S4V: s4_bridge_s4_s4vvae32L48_seed0_20261215T005830Z
+  S4S: s4_bridge_s4_s4svae32L48_seed0_20261214T064321Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4vvae32L48 --checkpoint-every 500 --hours 11.6 --resume {S4V}/checkpoint.pt
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4svae32L48 --checkpoint-every 500 --hours 5.0 --resume {S4S}/checkpoint.pt
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]

@@ -1,0 +1,38 @@
+# Leftovers, session A: S3 G-Diff 40523 -> 48000 (about 9.6 h) and the S4 spatial-VAE shuffled control 20080 -> 48000 (about 8.7 h).
+name: abstraction-w1214-resume
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-w1214-gdiff-s4"
+  - "{user}/abstraction-w1214-confirm"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-s4-probe"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  S3RUN: s3_train_s3_struct_gdo48_seed0_20261214T064321Z
+  SVAE: s1_vae_seed0_20261110T155619Z
+  S4CTL: s4_bridge_shuffled_s4shufsvae32L48_seed0_20261214T225059Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdo48 --hours 10.8 --checkpoint-every 500 --resume {S3RUN}/checkpoint.pt
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufsvae32L48 --checkpoint-every 500 --hours 10.0 --resume {S4CTL}/checkpoint.pt
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
