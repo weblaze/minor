@@ -1,0 +1,34 @@
+# Week of 2026-12-19, session A (Arunav 2026-12-19: "start queuing up jobs efficiently and start completing things one by one"). GPU 0: the shuffled control of Q1 through G-Diff (own autoencoder), the pairing shuffled, same settings as the real run gdoq1d30 (mean code, --ignore-gate, batch 32, 24000 steps, no-repeat 30, seed 0), 11.3 h this session, resumed in later sessions; the real run took about 31.8 h in four sessions, so expect three sessions. GPU 1: the shuffled control of S4 through Q1's vector VAE (batch 32, 48000 steps, seed 0, as the real run s4vvae32L48), 11.6 h this session, the rest in the next.
+name: abstraction-w1219-a
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-s4-probe"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/q1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --ignore-gate --variant shuffled --code mean --seed 0 --tag gdoq1shufd30 --batch 32 --steps 24000 --w-div 30 --hours 11.3 --checkpoint-every 500
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufvvae32L48 --checkpoint-every 500 --hours 11.6
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
