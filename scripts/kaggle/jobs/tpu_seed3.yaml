@@ -1,0 +1,83 @@
+# S1 + no-repeat 30 on every generator: the second and third seed of the three cells, each with its shuffled control (Arunav 2026-12-19: use the TPU fully).
+# Chips 0-3: improved G-GAN seeds 1 and 2 (first S1 run through the G-GAN on a TPU, 7.4 h cap). Chips 4-7: Q1's vector VAE seeds 1 and 2 (about 3 h each) and,
+# after them on chips 4-5, the spatial VAE seed 2. One run per v5e chip, training only; each run's failure is caught and echoed, so the job always ends
+# without error and its output stays usable; check runs/gpu0-7.log. Seed 0 of the vector-VAE cell runs on the Kaggle GPU (abstraction-w1219-b).
+name: abstraction-tpu-seed3
+branch: pipeline
+gpu: false
+accelerator: TpuV5E8
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-gan-r1-resume2"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  GAN: gan_r1amp_seed0_20261121T142711Z
+commands:
+  - "mkdir -p runs"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - "ls -l /dev/accel* 2>&1 | head -3; true"
+  - "( pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet \"libtpu==0.0.21.1\" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo \"matched install failed\" )"
+  - "nohup sh -c 'while true; do echo $(date +%H:%M) $(free -m | sed -n 2p); sleep 300; done' > runs/mem.log 2>&1 < /dev/null &"
+  - "( PJRT_DEVICE=TPU timeout 900 python -c \"import torch, torch_xla; print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())\" && touch runs/tpu_ok || echo \"torch_xla not usable\" )"
+  - >-
+    (set -e; export CUDA_VISIBLE_DEVICES=0;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=0 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8476 TPU_PROCESS_ADDRESSES=localhost:8476 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator gan --vae {GAN}/generator.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30gan64L48 || echo "chip 0 s1d30gan64L48 seed 1 stopped or failed";
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=1;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=1 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8477 TPU_PROCESS_ADDRESSES=localhost:8477 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator gan --vae {GAN}/generator.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30shufgan64L48 || echo "chip 1 s1d30shufgan64L48 seed 1 stopped or failed";
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=2;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=2 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8478 TPU_PROCESS_ADDRESSES=localhost:8478 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator gan --vae {GAN}/generator.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30gan64L48 || echo "chip 2 s1d30gan64L48 seed 2 stopped or failed";
+    ) > runs/gpu2.log 2>&1 & p2=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=3;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=3 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8479 TPU_PROCESS_ADDRESSES=localhost:8479 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator gan --vae {GAN}/generator.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30shufgan64L48 || echo "chip 3 s1d30shufgan64L48 seed 2 stopped or failed";
+    ) > runs/gpu3.log 2>&1 & p3=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=4;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=4 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8480 TPU_PROCESS_ADDRESSES=localhost:8480 CLOUD_TPU_TASK_ID=0;
+    H=3.7;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30vvae64L48 || echo "chip 4 s1d30vvae64L48 seed 1 stopped or failed";
+    H=3.5;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30svae64L48 || echo "chip 4 s1d30svae64L48 seed 2 stopped or failed";
+    ) > runs/gpu4.log 2>&1 & p4=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=5;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=5 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8481 TPU_PROCESS_ADDRESSES=localhost:8481 CLOUD_TPU_TASK_ID=0;
+    H=3.7;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 1 --checkpoint-every 500 --hours $H --tag s1d30shufvvae64L48 || echo "chip 5 s1d30shufvvae64L48 seed 1 stopped or failed";
+    H=3.5;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30shufsvae64L48 || echo "chip 5 s1d30shufsvae64L48 seed 2 stopped or failed";
+    ) > runs/gpu5.log 2>&1 & p5=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=6;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=6 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8482 TPU_PROCESS_ADDRESSES=localhost:8482 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30vvae64L48 || echo "chip 6 s1d30vvae64L48 seed 2 stopped or failed";
+    ) > runs/gpu6.log 2>&1 & p6=$!;
+    (set -e; export CUDA_VISIBLE_DEVICES=7;
+    [ -f runs/tpu_ok ] || {{ echo "no tpu device, skipping training"; exit 0; }};
+    export PJRT_DEVICE=TPU TPU_VISIBLE_CHIPS=7 TPU_CHIPS_PER_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_BOUNDS=1,1,1 TPU_PROCESS_PORT=8483 TPU_PROCESS_ADDRESSES=localhost:8483 CLOUD_TPU_TASK_ID=0;
+    H=7.4;
+    timeout $(awk -v h=$H 'BEGIN{{printf "%d", h*3600+600}}') python methods/s1/train_mapper.py --device xla --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 2 --checkpoint-every 500 --hours $H --tag s1d30shufvvae64L48 || echo "chip 7 s1d30shufvvae64L48 seed 2 stopped or failed";
+    ) > runs/gpu7.log 2>&1 & p7=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?; wait $p2; r2=$?; wait $p3; r3=$?; wait $p4; r4=$?; wait $p5; r5=$?; wait $p6; r6=$?; wait $p7; r7=$?;
+    tail -n 2 runs/gpu0.log runs/gpu1.log runs/gpu2.log runs/gpu3.log runs/gpu4.log runs/gpu5.log runs/gpu6.log runs/gpu7.log;
+    echo "$r0 $r1 $r2 $r3 $r4 $r5 $r6 $r7" > runs/exit_codes.txt; [ $((r0 && r1 && r2 && r3 && r4 && r5 && r6 && r7)) = 0 ]
