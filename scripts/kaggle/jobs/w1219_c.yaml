@@ -1,0 +1,32 @@
+# Week of 2026-12-19, session C (Arunav 2026-12-19: "we send in productive jobs as and when either of the three ends"; session B finished). The corrected laptop evaluation of the S3 G-Diff 48000-step run (autoencoder fixed) gave r .751, kNN .178, FD 443, twins .53/.035, track identification .907, fresh reader DINO v1 .806, so its shuffled control is now the open comparison.
+# GPU 0: S3 through G-Diff (own autoencoder) with the pairing shuffled, structure term kept, same settings as the real run gdo48 (batch 32, 48000 steps, no-repeat 30, seed 0), 10.8 h this session and resumed in later sessions (the real run took about 62 h).
+# GPU 1: resume of the R3GAN-loss G-GAN (stopped by its time limit at step 36136 of 150000, FD 434), same settings, 11.0 h.
+name: abstraction-w1219-c
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-kaggle-week-1128"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  R3RUN: gan_r3_seed0_20261128T142049Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdoshuf48 --hours 10.8 --checkpoint-every 500
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/gan/train_gan.py --seed 0 --channels 64 --steps 150000 --no-spectral-norm --loss rpgan --r1 10 --r2 10 --amp --tag r3 --hours 11.0 --resume {R3RUN}/checkpoint.pt
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
