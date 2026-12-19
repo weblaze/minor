@@ -1,0 +1,26 @@
+# Week of 2026-12-19, session B, run beside session A (Arunav 2026-12-19: "you can also queue another gpu run maybe simultaneously"). The empty cell of the grid: S1 + no-repeat penalty 30 through Q1's vector VAE, batch 64, 48000 steps, seed 0, the same recipe as the spatial-VAE runs (seed 0 and TPU seed 1), with its shuffled control. GPU 0 the real run, GPU 1 the shuffled control, each at most 11.0 h this session (about 7 h expected); resumable from the saved checkpoint if it stops early. Training only; evaluation on the laptop.
+name: abstraction-w1219-b
+branch: pipeline
+gpu: true
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-q1-vae"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  VVAE: q1_vae_seed0_20261110T155658Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/s1/train_mapper.py --generator vector_vae --vae {VVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 11.0 --tag s1d30vvae64L48
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s1/train_mapper.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --w-div 30 --batch 64 --steps 48000 --seed 0 --checkpoint-every 500 --hours 11.0 --tag s1d30shufvvae64L48
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
