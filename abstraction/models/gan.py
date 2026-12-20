@@ -9,6 +9,29 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+class FrozenBatchNorm2d(nn.Module):
+    """Evaluation-mode BatchNorm2d as a fixed per-channel scale and shift. Same output as the BatchNorm2d it
+    replaces; used on the TPU, where the backward of an evaluation-mode batch norm fails under torch_xla."""
+
+    def __init__(self, norm):
+        super().__init__()
+        scale = norm.weight.detach() * torch.rsqrt(norm.running_var + norm.eps)
+        self.register_buffer("scale", scale.view(1, -1, 1, 1))
+        self.register_buffer("shift", (norm.bias.detach() - norm.running_mean * scale).view(1, -1, 1, 1))
+
+    def forward(self, x):
+        return x * self.scale + self.shift
+
+
+def freeze_batchnorm(module):
+    for name, child in module.named_children():
+        if isinstance(child, nn.BatchNorm2d):
+            setattr(module, name, FrozenBatchNorm2d(child))
+        else:
+            freeze_batchnorm(child)
+    return module
+
+
 class UpBlock(nn.Module):
     def __init__(self, a, b):
         super().__init__()

@@ -1,6 +1,6 @@
 import torch
 
-from abstraction.models.gan import build_generator
+from abstraction.models.gan import build_generator, freeze_batchnorm
 
 from .base import Generator
 
@@ -27,6 +27,8 @@ class GANGenerator(Generator):
                                   state.get("mapping_layers", 4)).to(device)
         network.load_state_dict(state["model"])
         network.eval()
+        if str(device).startswith("xla"):
+            freeze_batchnorm(network)
         for p in network.parameters():
             p.requires_grad = False
         return cls(network, state["latent_dim"])
