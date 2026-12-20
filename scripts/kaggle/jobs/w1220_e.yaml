@@ -1,0 +1,27 @@
+# Week of 2026-12-19, session E (Arunav 2026-12-20: "queue up the rest on the gpu"). Resumes the S3 shuffled control through G-Diff from step 7300 of 48000 on one GPU for the last quota hours of the week (3.0 h); the run needs about 60 h more and continues from next week's reset.
+name: abstraction-w1220-e
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-w1219-c"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  S3RUN: s3_train_shuffled_gdoshuf48_seed0_20261219T152152Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdoshuf48 --hours 3.0 --checkpoint-every 500 --resume {S3RUN}/checkpoint.pt
+    ) > runs/gpu0.log 2>&1;
+    r0=$?;
+    echo "gpu0=$r0" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log;
+    [ $r0 = 0 ]

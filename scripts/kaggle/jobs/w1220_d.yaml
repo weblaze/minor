@@ -1,0 +1,40 @@
+# Week of 2026-12-19, session D (Arunav 2026-12-20: "queue up the rest on the gpu"). Resumes sessions A and C. GPU 0: shuffled control of Q1 through G-Diff, step 9020 of 24000, 10.8 h (about 17k reached; a short session remains next week). GPU 1: shuffled control of S4 through the vector VAE, step 38680 of 48000 (about 2.8 h), then the R3GAN-loss G-GAN from step 84461 of 150000 for the rest of the session (7.6 h).
+name: abstraction-w1220-d
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-s4-probe"
+  - "{user}/abstraction-w1219-a"
+  - "{user}/abstraction-w1219-c"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+  Q1RUN: q1_mapper_shuffled_gdoq1shufd30_seed0_20261219T074744Z
+  S4RUN: s4_bridge_shuffled_s4shufvvae32L48_seed0_20261219T074744Z
+  R3RUN: gan_r3_seed0_20261219T152152Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/q1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --ignore-gate --variant shuffled --code mean --seed 0 --tag gdoq1shufd30 --batch 32 --steps 24000 --w-div 30 --hours 10.8 --checkpoint-every 500 --resume {Q1RUN}/checkpoint.pt
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag s4shufvvae32L48 --checkpoint-every 500 --hours 3.3 --resume {S4RUN}/checkpoint.pt;
+    python methods/gan/train_gan.py --seed 0 --channels 64 --steps 150000 --no-spectral-norm --loss rpgan --r1 10 --r2 10 --amp --tag r3 --hours 7.4 --resume {R3RUN}/checkpoint.pt
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
