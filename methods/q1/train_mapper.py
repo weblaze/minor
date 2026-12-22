@@ -45,7 +45,7 @@ from abstraction.generators import GENERATORS, load_generator
 from abstraction.losses.cluster import GroupPrior
 from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, neighbour_kl_loss, pairwise_distances
-from abstraction.pipeline.cli import setup
+from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset, load_layers, sample_windows
 from abstraction.pipeline.features import build_dino, features_of_dataset
 from abstraction.utils.resume import load_checkpoint, save_checkpoint
@@ -200,13 +200,15 @@ def main():
         loss = sum(weights[term] * terms[term] for term in TERMS)
         if twin is not None:
             loss = loss + args.w_div * terms["twin"]
-        if not torch.isfinite(loss):
+        # On a TPU reading the loss runs the graph early, so it is only checked every 100 steps there.
+        if (device.type != "xla" or step % 100 == 0) and not torch.isfinite(loss):
             raise SystemExit(f"non-finite loss at step {step}: {[(k, v.item()) for k, v in terms.items()]}")
         optimiser.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(mapper.parameters(), 1.0)
         optimiser.step()
         scheduler.step()
+        step_done(device)
         if step % 20 == 0:
             extra = {"l_twin": terms["twin"], "twin_rate": terms["twin_rate"]} if twin is not None else {}
             log.log(split="train", step=step, loss=loss, **{f"l_{term}": terms[term] for term in TERMS}, **extra)
