@@ -1,0 +1,36 @@
+# Week of 2026-12-26, session A: finishes what last week's quota left unfinished. Push after the reset (Saturday 05:30 IST).
+# GPU 0: shuffled control of Q1 through G-Diff from step 17599 of 24000 (about 8.1 h), then the R3GAN-loss G-GAN from step 114k of 150000 for the rest of the session.
+# GPU 1: shuffled control of S3 through G-Diff from step 9685 of 48000 (about 48 h left, so it continues in further sessions).
+name: abstraction-w1226-a
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-w1220-d"
+  - "{user}/abstraction-w1220-e"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  Q1RUN: q1_mapper_shuffled_gdoq1shufd30_seed0_20261220T092223Z
+  R3RUN: gan_r3_seed0_20261220T122215Z
+  S3RUN: s3_train_shuffled_gdoshuf48_seed0_20261220T092231Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - >-
+    (export CUDA_VISIBLE_DEVICES=0;
+    python methods/q1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --ignore-gate --variant shuffled --code mean --seed 0 --tag gdoq1shufd30 --batch 32 --steps 24000 --w-div 30 --hours 9.0 --checkpoint-every 500 --resume {Q1RUN}/checkpoint.pt;
+    python methods/gan/train_gan.py --seed 0 --channels 64 --steps 150000 --no-spectral-norm --loss rpgan --r1 10 --r2 10 --amp --tag r3 --hours 2.6 --resume {R3RUN}/checkpoint.pt
+    ) > runs/gpu0.log 2>&1 & p0=$!;
+    (export CUDA_VISIBLE_DEVICES=1;
+    python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdoshuf48 --hours 11.4 --checkpoint-every 500 --resume {S3RUN}/checkpoint.pt
+    ) > runs/gpu1.log 2>&1 & p1=$!;
+    wait $p0; r0=$?; wait $p1; r1=$?;
+    echo "gpu0=$r0 gpu1=$r1" > runs/exit_codes.txt;
+    tail -n 3 runs/gpu0.log runs/gpu1.log;
+    [ $r0 = 0 ] || [ $r1 = 0 ]
