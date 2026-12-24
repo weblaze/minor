@@ -48,7 +48,7 @@ from abstraction.losses.structure import distance_correlation_loss, neighbour_kl
 from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset, load_layers, sample_windows
 from abstraction.pipeline.features import build_dino, features_of_dataset
-from abstraction.utils.resume import load_checkpoint, save_checkpoint
+from abstraction.utils.resume import load_checkpoint, save_checkpoint, to_cpu
 from abstraction.utils.runlog import RunLog, set_seed
 
 from common import base_parser, build_mapper, code_statistics, encode_images, gate_passed, generate, run_name
@@ -221,7 +221,7 @@ def main():
             break
 
     save(step + 1)
-    torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
+    torch.save({"model": to_cpu(mapper.state_dict()), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "code_transform": transform_to_state(transform), "variant": args.variant, "seed": seed,
                 "steps": step + 1}, log.dir / "mapper.pt")
     print(f"run directory: {log.dir}")
