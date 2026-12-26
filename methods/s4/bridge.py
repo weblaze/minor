@@ -59,12 +59,13 @@ def main():
     parser.add_argument("--variant", choices=("s4", "shuffled", "q1_anchor"), default="s4")
     parser.add_argument("--w-av", type=float, default=None, help="q1_anchor: weight of L_av; overrides bridge.w_av")
     parser.add_argument("--steps", type=int, default=None)
-    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint this many hours after the start")
     parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     parser.add_argument("--batch-size", type=int, default=None, help="overrides mapper.batch_size")
     args = parser.parse_args()
+    started = time.time()
     config, device = setup(args)
     hp, bridge = config["mapper"], config["bridge"]
     if args.batch_size:
@@ -145,6 +146,7 @@ def main():
         with torch.no_grad():
             for _ in range(n_batches):
                 terms, top1 = losses(*batch(val_codes, val_audio, g), g, None)
+                step_done(device)
                 for key, value in {**terms, "top1": top1}.items():
                     sums[key] = sums.get(key, 0.0) + float(value) / n_batches
         mapper.train()
@@ -160,7 +162,6 @@ def main():
         start, _ = load_checkpoint(args.resume, modules, optimiser, scheduler, {"sampler": sampler}, device)
         print(f"resumed from {args.resume} at step {start}", flush=True)
     every = args.checkpoint_every or hp["val_every"]
-    started = time.time()
     step = start - 1
     for step in range(start, steps):
         codes, audio = batch(train_codes, train_audio, sampler)

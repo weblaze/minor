@@ -38,10 +38,10 @@ from abstraction.data.datasets import ImageDataset
 from abstraction.generators import load_generator
 from abstraction.losses.distribution import sliced_wasserstein
 from abstraction.losses.structure import distance_correlation_loss, pairwise_distances
-from abstraction.pipeline.cli import setup
+from abstraction.pipeline.cli import setup, step_done
 from abstraction.pipeline.data import art_dataset
 from abstraction.pipeline.features import build_dino, features_of_dataset
-from abstraction.utils.resume import load_checkpoint, save_checkpoint
+from abstraction.utils.resume import load_checkpoint, save_checkpoint, to_cpu
 from abstraction.utils.runlog import RunLog, set_seed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "s3"))
@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--variant", choices=VARIANTS, default="teach")
     parser.add_argument("--steps", type=int, default=None)
     parser.add_argument("--batch", type=int, default=None)
-    parser.add_argument("--hours", type=float, default=None, help="stop and save after this many hours")
+    parser.add_argument("--hours", type=float, default=None, help="stop and save this many hours after the start")
     parser.add_argument("--w-v1", type=float, default=1.0)
     parser.add_argument("--w-struct", type=float, default=0.0)
     parser.add_argument("--w-div", type=float, default=0.0,
@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves; also saved at the end of training")
     args = parser.parse_args()
+    started = time.time()
     config, device = setup(args)
     hp, s3 = config["mapper"], config["s3"]
     seed = config["system"]["seed"]
@@ -117,7 +118,6 @@ def main():
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, lambda s: 0.5 * (1 + math.cos(math.pi * s / steps)))
     g = torch.Generator().manual_seed(seed)
     n_tracks, n_windows = train_codes.shape[:2]
-    started = time.time()
     twin = TwinPenalty(args.div_bank, args.div_margin) if args.w_div > 0 else None
 
     def save(at):
@@ -159,6 +159,7 @@ def main():
         torch.nn.utils.clip_grad_norm_(mapper.parameters(), 1.0)
         optimiser.step()
         scheduler.step()
+        step_done(device)
         if (step + 1) % 100 == 0 or step == 0:
             log.log(split="train", step=step + 1, loss=float(loss), **{k: float(v) for k, v in terms.items()})
         if (step + 1) % 500 == 0:
@@ -169,7 +170,7 @@ def main():
             print(f"time limit reached at step {step + 1}", flush=True)
             break
     save(step + 1)
-    torch.save({"model": mapper.state_dict(), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
+    torch.save({"model": to_cpu(mapper.state_dict()), "code_mean": code_mean.cpu(), "code_std": code_std.cpu(),
                 "variant": args.variant, "seed": seed, "steps": step + 1,
                 "code": config["audio_code"]["variant"]}, log.dir / "mapper.pt")
 

@@ -46,7 +46,9 @@ class DinoV1:
         self.std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
 
     def __call__(self, images):
-        x = F.interpolate(images * 0.5 + 0.5, size=(224, 224), mode="bilinear", align_corners=False, antialias=True)
+        # antialias changes nothing when enlarging; skipped on a TPU, where that kernel is not lowered everywhere
+        x = F.interpolate(images * 0.5 + 0.5, size=(224, 224), mode="bilinear", align_corners=False,
+                          antialias=images.device.type != "xla")
         return self.model(pixel_values=(x - self.mean) / self.std).last_hidden_state[:, 0]
 
 

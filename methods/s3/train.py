@@ -52,7 +52,7 @@ def main():
     parser.add_argument("--vae", required=True, help="generator checkpoint")
     parser.add_argument("--variant", choices=VARIANTS, default="s3")
     parser.add_argument("--steps", type=int, default=None)
-    parser.add_argument("--hours", type=float, default=None, help="stop and save after this many hours")
+    parser.add_argument("--hours", type=float, default=None, help="stop and save this many hours after the start")
     parser.add_argument("--w-struct", type=float, default=None, help="weight of the structure term (s3_struct)")
     parser.add_argument("--batch", type=int, default=None)
     parser.add_argument("--w-div", type=float, default=0.0, help="repetition penalty (common.TwinPenalty)")
@@ -64,6 +64,7 @@ def main():
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     args = parser.parse_args()
+    started = time.time()
     config, device = setup(args)
     hp, s3 = config["mapper"], config["s3"]
     if args.w_struct is not None:
@@ -111,7 +112,6 @@ def main():
     batch_size = min(args.batch or hp["batch_size"], train_codes.shape[0])
     twin = TwinPenalty(args.div_bank, args.div_margin) if args.w_div > 0 else None
     sampler = torch.Generator().manual_seed(seed)
-    started = time.time()
 
     def losses(codes, g, permute, twin=None):
         normed = (codes - code_mean) / code_std

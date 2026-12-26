@@ -123,10 +123,10 @@ def flow_sample(model, noise, steps, cond=None, guidance=1.0, t_start=1.0):
         return v_empty + guidance * (v_cond - v_empty)
 
     x, ts = noise, torch.linspace(t_start, 0, steps + 1, device=noise.device)
-    for t, t_next in zip(ts[:-1], ts[1:]):
+    for i, (t, t_next) in enumerate(zip(ts[:-1], ts[1:])):
         v = velocity(x, t)
         x_euler = x + (t_next - t) * v
-        if t_next > 0:
+        if i + 1 < steps:
             x = x + (t_next - t) * 0.5 * (v + velocity(x_euler, t_next))
         else:
             x = x_euler

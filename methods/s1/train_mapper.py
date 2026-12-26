@@ -70,11 +70,12 @@ def main():
     parser.add_argument("--w-div", type=float, default=0.0, help="no-repeat penalty (methods/s3/common.TwinPenalty)")
     parser.add_argument("--div-margin", type=float, default=0.8)
     parser.add_argument("--div-bank", type=int, default=1024)
-    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint after this many hours")
+    parser.add_argument("--hours", type=float, default=None, help="stop and save a checkpoint this many hours after the start")
     parser.add_argument("--resume", default=None, help="checkpoint.pt of an earlier session of this run")
     parser.add_argument("--checkpoint-every", type=int, default=None,
                         help="steps between checkpoint.pt saves (default: every validation); also saved at the end")
     args = parser.parse_args()
+    started = time.time()
     config, device = setup(args)
     hp = config["mapper"]
     if args.lambda_struct is not None:
@@ -174,7 +175,6 @@ def main():
             twin.bank = extra.get("twin_bank")
         print(f"resumed from {args.resume} at step {start}", flush=True)
     every = args.checkpoint_every or hp["val_every"]
-    started = time.time()
     step = start - 1
     for step in range(start, steps):
         codes = sample_windows(train_codes, batch_size, sampler)

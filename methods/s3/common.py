@@ -93,6 +93,10 @@ class TwinPenalty:
 
     def __call__(self, features):
         unit = F.normalize(features.float(), dim=-1)
+        if self.bank is None and unit.device.type == "xla":
+            # a bank of fixed size: a growing one recompiles the TPU graph at every step until it is full.
+            # Zero rows have cosine 0, below the margin.
+            self.bank = unit.new_zeros(self.size, unit.shape[1])
         sim = unit @ unit.T
         sim = sim.masked_fill(torch.eye(len(unit), dtype=torch.bool, device=unit.device), -1)
         nearest = sim.max(1).values
