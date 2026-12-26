@@ -16,6 +16,11 @@ dino:
   size: 112        # multiple of 14
   pooling: "cls"
 
+diffusion_generator:    # G-Diff inside a bridge (abstraction/generators/diffusion.py)
+  sample_chunk: 32
+  grad_chunk: auto       # auto: 32 on a TPU or a GPU with 12 GB or more, else 8
+  grad_checkpoint: auto  # auto: off where grad_chunk is 32, else on
+
 split:
   val_percent: 10
   test_percent: 10

@@ -43,8 +43,9 @@ def main():
     n = torch.cuda.device_count()
     device = torch.device("cuda:0")
     every = [f"cuda:{i}" for i in range(n)]
-    one = DiffusionGenerator.load(args.generator_path, {"diffusion_generator": {"devices": ["cuda:0"]}}, device)
-    many = DiffusionGenerator.load(args.generator_path, {"diffusion_generator": {"devices": every}}, device)
+    chunks = {"grad_chunk": 8, "grad_checkpoint": True}
+    one = DiffusionGenerator.load(args.generator_path, {"diffusion_generator": {"devices": ["cuda:0"], **chunks}}, device)
+    many = DiffusionGenerator.load(args.generator_path, {"diffusion_generator": {"devices": every, **chunks}}, device)
     z = torch.randn(args.batch, *one.latent_shape, generator=torch.Generator().manual_seed(0)).to(device)
     run(one, z[:8])
     a = run(one, z)

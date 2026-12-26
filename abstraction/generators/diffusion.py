@@ -39,6 +39,15 @@ def load_autoencoder(name, generator_path, device):
     raise FileNotFoundError(f"own autoencoder {name} not found; put autoencoder.pt beside {generator_path}")
 
 
+def grad_settings(hp, device):
+    """(grad_chunk, grad_checkpoint); `auto` keeps the sampler's activations for 32 latents on a TPU or a GPU with
+    12 GB or more, and recomputes chunks of 8 elsewhere."""
+    large = device.type == "xla" or (device.type == "cuda"
+                                     and torch.cuda.get_device_properties(device).total_memory >= 12e9)
+    chunk, recompute = hp.get("grad_chunk", "auto"), hp.get("grad_checkpoint", "auto")
+    return (32 if large else 8) if chunk == "auto" else chunk, not large if recompute == "auto" else recompute
+
+
 class DiffusionGenerator(Generator):
     """G-Diff (methods/diffusion/train_diffusion.py, `generator.pt`) as a generator of every bridge.
 
@@ -46,8 +55,10 @@ class DiffusionGenerator(Generator):
     integrates the learned ODE from z (Heun) and decodes with the run's autoencoder, so each noise gives exactly
     one image and the bridge's losses reach the mapper through the sampler. With gradients on (training a
     bridge) the sampler takes `grad_steps` Heun steps (config section diffusion_generator, default 8, 15 network
-    evaluations) and is recomputed in the backward pass in chunks of `grad_chunk` latents (gradient
-    checkpointing) to bound memory; without gradients (evaluation, final images) it takes the run's
+    evaluations), in chunks of `grad_chunk` latents; with `grad_checkpoint` each chunk is recomputed in the backward
+    pass (gradient checkpointing). Without it about 270 MB per image is kept, which a T4 or TPU chip holds and the
+    laptop does not, so both default to `auto` (`grad_settings`). The images and gradients do not depend on either
+    setting beyond rounding (checked 2026-12-26). Without gradients (evaluation, final images) it takes the run's
     `sample_steps` (32). On the G-Diff of Kaggle job 1 (SD VAE) 8 steps give the same images as 32 from the same
     noise, while 3 or 4 steps give a different composition (checked 2026-11-30), so fewer training steps would
     teach the bridge images it never shows. No encoder: bridges use prior samples in place of latents of real
@@ -57,12 +68,12 @@ class DiffusionGenerator(Generator):
     has_encoder = False
 
     def __init__(self, model, autoencoder, mean, std, latent_shape, sample_steps, grad_steps, grad_chunk,
-                 sample_chunk=8, devices=()):
+                 sample_chunk=8, devices=(), grad_checkpoint=True):
         self.model, self.autoencoder = model, autoencoder
         self.mean, self.std = mean, std
         self.latent_shape, self.latent_scale = tuple(latent_shape), 1.0
         self.sample_steps, self.grad_steps, self.grad_chunk = sample_steps, grad_steps, grad_chunk
-        self.sample_chunk = sample_chunk
+        self.sample_chunk, self.grad_checkpoint = sample_chunk, grad_checkpoint
         home = mean.device
         self.replicas = {home: (model, autoencoder, mean, std)}
         for device in map(torch.device, devices):
@@ -84,9 +95,11 @@ class DiffusionGenerator(Generator):
         devices = hp.get("devices")
         if devices is None:
             devices = [f"cuda:{i}" for i in range(torch.cuda.device_count())] if device.type == "cuda" else []
+        grad_chunk, grad_checkpoint = grad_settings(hp, device)
+        print(f"G-Diff: grad_chunk {grad_chunk}, grad_checkpoint {grad_checkpoint}", flush=True)
         return cls(model, load_autoencoder(state["autoencoder"], path, device), state["latent_mean"].to(device),
                    state["latent_std"].to(device), shape, hp.get("sample_steps") or state["sample_steps"],
-                   hp.get("grad_steps", 8), hp.get("grad_chunk", 8), hp.get("sample_chunk", 8), devices)
+                   hp.get("grad_steps", 8), grad_chunk, hp.get("sample_chunk", 8), devices, grad_checkpoint)
 
     def _draw(self, z, steps):
         model, autoencoder, mean, std = self.replicas[z.device]
@@ -96,9 +109,12 @@ class DiffusionGenerator(Generator):
         on_device = torch.cuda.device(device) if device.type == "cuda" else contextlib.nullcontext()
         with torch.set_grad_enabled(grad), on_device:
             z = z.to(device)
-            if grad:
+            if grad and self.grad_checkpoint:
+                if device.type == "xla":
+                    from torch_xla.utils.checkpoint import checkpoint as xla_checkpoint
+                    return xla_checkpoint(self._draw, z, self.grad_steps)
                 return checkpoint(self._draw, z, self.grad_steps, use_reentrant=False)
-            return self._draw(z, self.sample_steps)
+            return self._draw(z, self.grad_steps if grad else self.sample_steps)
 
     def decode(self, z):
         grad = torch.is_grad_enabled() and z.requires_grad

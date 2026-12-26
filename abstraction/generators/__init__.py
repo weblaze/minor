@@ -24,6 +24,9 @@ def add_generator_argument(parser, default):
                              "gan: generator.pt of methods/gan/train_gan.py; "
                              "diffusion: generator.pt of methods/diffusion/train_diffusion.py; "
                              "refined: a JSON spec of a base generator refined by G-Diff (generators/refine.py)")
+    parser.add_argument("--grad-checkpoint", choices=("on", "off"), default=None,
+                        help="diffusion: recompute the sampler in the backward pass to save memory; "
+                             "overrides diffusion_generator.grad_checkpoint")
     return parser
 
 

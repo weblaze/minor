@@ -32,6 +32,8 @@ def setup(args):
         config["audio_code"]["variant"] = args.code
     if getattr(args, "layers", None):
         config["audio_code"]["layers"] = args.layers
+    if getattr(args, "grad_checkpoint", None):
+        config["diffusion_generator"]["grad_checkpoint"] = args.grad_checkpoint == "on"
     name = getattr(args, "device", None) or config["system"]["device"]
     config["system"]["device"] = name
     if name == "xla":
