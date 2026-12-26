@@ -14,7 +14,7 @@ A lane file (YAML, scripts/kaggle/lanes/) has the keys
     hours      own time limit, if shorter than what the deadline leaves
     fallback   arguments added for one retry if the run stops for lack of device memory
     trial      true: a run whose memory and speed are unknown. It starts when the first run of every other lane has
-               made 20 steps (or after 75 min), is killed if it has not made 100 steps after 60 min, and is the one
+               made 20 steps (or after 75 min), is killed if it has not made 100 steps after 2 h, and is the one
                that the memory guard kills
     guarded    true: started like any other run, but killed by the memory guard (a former trial run)
     after      trial run that must have made 100 steps first, with enough host memory left for a second one like it

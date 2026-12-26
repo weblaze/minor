@@ -2,7 +2,7 @@
 # lanes finish the seeds started in session 1 and then start the next ones.
 # Runs that session 1 finished are skipped; the others continue from its checkpoints.
 device: tpu
-deadline_h: 8.65
+deadline_h: 8.5
 min_start_h: 1.0
 min_free_gb: 30
 start_free_gb: 75
