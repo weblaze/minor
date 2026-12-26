@@ -1,0 +1,87 @@
+# TPU session 2 if G-Diff worked in session 1 at 3 s/step or faster: the S4 pair through G-Diff goes on, the other
+# lanes finish the seeds started in session 1 and then start the next ones.
+# Runs that session 1 finished are skipped; the others continue from its checkpoints.
+device: tpu
+deadline_h: 8.65
+min_start_h: 1.0
+min_free_gb: 30
+start_free_gb: 75
+lanes:
+  0:
+    - run: s4_bridge_s4_gdos4_seed0
+      command: >-
+        python methods/s4/bridge.py --generator diffusion --vae {GDIFF}/generator.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag gdos4 --checkpoint-every 500
+      guarded: true
+      fallback: --grad-checkpoint on
+    - run: s1_mapper_s1_s1d30vvae64L48_seed3
+      command: >-
+        python methods/s1/train_mapper.py --generator vector_vae --vae {VVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 3 --tag s1d30vvae64L48 --checkpoint-every 500
+  1:
+    - run: s4_bridge_shuffled_gdos4shuf_seed0
+      command: >-
+        python methods/s4/bridge.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag gdos4shuf --checkpoint-every 500
+      guarded: true
+      fallback: --grad-checkpoint on
+    - run: s3_train_s3_struct_k64L48_seed4
+      command: >-
+        python methods/s3/train.py --generator gan --vae {GAN}/generator.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 4 --tag k64L48 --checkpoint-every 500
+  2:
+    - run: s4_bridge_shuffled_s4shufsvae64L48_seed0
+      command: >-
+        python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 0 --tag s4shufsvae64L48 --checkpoint-every 500
+    - run: s4_bridge_shuffled_s4shufvvae64L48_seed0
+      command: >-
+        python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 0 --tag s4shufvvae64L48 --checkpoint-every 500
+    - run: s3_train_s3_struct_vvae64L48_seed3
+      command: >-
+        python methods/s3/train.py --generator vector_vae --vae {VVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 3 --tag vvae64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4svae64L48_seed3
+      command: >-
+        python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 3 --tag s4svae64L48 --checkpoint-every 500
+  3:
+    - run: s4_bridge_s4_s4svae64L48_seed0
+      command: >-
+        python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 0 --tag s4svae64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4svae64L48_seed1
+      command: >-
+        python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 1 --tag s4svae64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4vvae64L48_seed2
+      command: >-
+        python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 2 --tag s4vvae64L48 --checkpoint-every 500
+  4:
+    - run: s4_bridge_s4_s4vvae64L48_seed0
+      command: >-
+        python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 0 --tag s4vvae64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4vvae64L48_seed1
+      command: >-
+        python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 1 --tag s4vvae64L48 --checkpoint-every 500
+    - run: s3_train_s3_struct_svae64L48_seed3
+      command: >-
+        python methods/s3/train.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s3_struct --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 3 --tag svae64L48 --checkpoint-every 500
+  5:
+    - run: s4_bridge_s4_s4gan64L48_seed1
+      command: >-
+        python methods/s4/bridge.py --generator gan --vae {GAN}/generator.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 1 --tag s4gan64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4gan64L48_seed2
+      command: >-
+        python methods/s4/bridge.py --generator gan --vae {GAN}/generator.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 2 --tag s4gan64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4gan64L48_seed3
+      command: >-
+        python methods/s4/bridge.py --generator gan --vae {GAN}/generator.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 3 --tag s4gan64L48 --checkpoint-every 500
+  6:
+    - run: teach_teach_poolgan64L48_seed1
+      command: >-
+        python methods/gan/teach.py --vae {GAN}/generator.pt --targets {TGT} --variant teach --skip-test-eval --w-v1 1.0 --w-struct 1.0 --w-div 30 --batch 64 --steps 48000 --seed 1 --tag poolgan64L48 --checkpoint-every 500
+    - run: s4_bridge_s4_s4svae64L48_seed2
+      command: >-
+        python methods/s4/bridge.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 2 --tag s4svae64L48 --checkpoint-every 500
+    - run: s1_mapper_s1_s1d30svae64L48_seed3
+      command: >-
+        python methods/s1/train_mapper.py --generator spatial_vae --vae {SVAE}/vae.pt --variant s1 --w-div 30 --batch 64 --steps 48000 --seed 3 --tag s1d30svae64L48 --checkpoint-every 500
+  7:
+    - run: q1_mapper_q1_q1svaed30k64_seed3
+      command: >-
+        python methods/q1/train_mapper.py --generator spatial_vae --vae {SVAE}/vae.pt --ignore-gate --variant q1 --code mean --w-div 30 --batch 64 --steps 24000 --seed 3 --tag q1svaed30k64 --checkpoint-every 500
+    - run: s4_bridge_s4_s4vvae64L48_seed3
+      command: >-
+        python methods/s4/bridge.py --generator vector_vae --vae {VVAE}/vae.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 64 --steps 48000 --seed 3 --tag s4vvae64L48 --checkpoint-every 500

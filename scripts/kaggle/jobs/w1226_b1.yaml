@@ -1,0 +1,21 @@
+# Week of 2026-12-26, GPU session B1 (11.5 h), alongside A1. Runs: scripts/kaggle/lanes/w1226_b1.yaml.
+name: abstraction-w1226-b1
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-w1220-d"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  VVAE: q1_vae_seed0_20261110T155658Z
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - "python scripts/kaggle/lanes.py scripts/kaggle/lanes/w1226_b1.yaml VVAE={VVAE} GDIFF={GDIFF}"

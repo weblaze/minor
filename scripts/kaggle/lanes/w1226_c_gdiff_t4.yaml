@@ -1,0 +1,22 @@
+# GPU session C if S4 through G-Diff goes to the T4s: the S4 G-Diff run, the S1 G-Diff run to 48000 and the S4 G-Diff
+# control in the hours left. The S1 control stays on the laptop.
+# Set deadline_h to the GPU hours left minus 0.25 before pushing.
+device: gpu
+deadline_h: 9.5
+min_start_h: 0.5
+lanes:
+  0:
+    - run: s4_bridge_s4_gdos4_seed0
+      command: >-
+        python methods/s4/bridge.py --generator diffusion --vae {GDIFF}/generator.pt --variant s4 --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag gdos4 --checkpoint-every 500
+      fallback: --grad-checkpoint on
+  1:
+    - run: s1_mapper_s1_gdos1d30_seed0
+      command: >-
+        python methods/s1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --variant s1 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdos1d30 --checkpoint-every 500
+      from_step: 500
+      fallback: --grad-checkpoint on
+    - run: s4_bridge_shuffled_gdos4shuf_seed0
+      command: >-
+        python methods/s4/bridge.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --checkpoint {CAV} --embeddings {CAVEMB} --batch-size 32 --steps 48000 --seed 0 --tag gdos4shuf --checkpoint-every 500
+      fallback: --grad-checkpoint on

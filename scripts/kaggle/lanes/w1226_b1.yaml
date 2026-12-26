@@ -1,0 +1,19 @@
+# GPU session B1, alongside A1: R3GAN to 150000 (about 8.6 h), then Q1 on the vector VAE seed 3 in the hours left;
+# the S1 G-Diff control from the start.
+device: gpu
+deadline_h: 11.4
+min_start_h: 0.5
+lanes:
+  0:
+    - run: gan_r3_seed0
+      command: >-
+        python methods/gan/train_gan.py --seed 0 --channels 64 --steps 150000 --no-spectral-norm --loss rpgan --r1 10 --r2 10 --amp --tag r3
+      from_step: 114145
+    - run: q1_mapper_q1_q1vvaed30k64_seed3
+      command: >-
+        python methods/q1/train_mapper.py --generator vector_vae --vae {VVAE}/vae.pt --ignore-gate --variant q1 --code mean --w-div 30 --batch 64 --steps 24000 --seed 3 --tag q1vvaed30k64 --checkpoint-every 500
+  1:
+    - run: s1_mapper_shuffled_gdos1shufd30_seed0
+      command: >-
+        python methods/s1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdos1shufd30 --checkpoint-every 500
+      fallback: --grad-checkpoint on

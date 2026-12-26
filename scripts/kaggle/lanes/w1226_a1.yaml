@@ -1,0 +1,17 @@
+# GPU session A1, after the speed test G0 and alongside B1: the S3 G-Diff control and the S1 G-Diff run.
+device: gpu
+deadline_h: 11.4
+min_start_h: 0.5
+lanes:
+  0:
+    - run: s3_train_shuffled_gdoshuf48_seed0
+      command: >-
+        python methods/s3/train.py --generator diffusion --vae {GDIFF}/generator.pt --variant shuffled --w-struct 1.0 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdoshuf48 --checkpoint-every 500
+      from_step: 9685
+      fallback: --grad-checkpoint on
+  1:
+    - run: s1_mapper_s1_gdos1d30_seed0
+      command: >-
+        python methods/s1/train_mapper.py --generator diffusion --vae {GDIFF}/generator.pt --variant s1 --w-div 30 --batch 32 --steps 48000 --seed 0 --tag gdos1d30 --checkpoint-every 500
+      from_step: 1
+      fallback: --grad-checkpoint on

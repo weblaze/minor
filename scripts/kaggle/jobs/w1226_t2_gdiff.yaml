@@ -1,0 +1,35 @@
+# Week of 2026-12-26, TPU session 2, version for a working G-Diff (3 s/step or faster in runs/lanes.json of session 1).
+# Runs: scripts/kaggle/lanes/w1226_t2_gdiff.yaml. Push one of the two t2 files, after session 1 has ended.
+name: abstraction-w1226-t2
+branch: pipeline
+gpu: false
+accelerator: TpuV5E8
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+  - arunavganguly/abstraction-pool-control
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-s1-vae"
+  - "{user}/abstraction-q1-vae"
+  - "{user}/abstraction-gan-r1-resume2"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-s4-probe"
+  - "{user}/abstraction-w1226-t1"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  SVAE: s1_vae_seed0_20261110T155619Z
+  VVAE: q1_vae_seed0_20261110T155658Z
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+  TGT: pool_targets.npz
+commands:
+  - "mkdir -p runs"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - "( pip install --quiet torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cpu && pip install --quiet torch_xla==2.9.0 && pip install --quiet \"libtpu==0.0.21.1\" -f https://storage.googleapis.com/libtpu-wheels/index.html || echo \"matched install failed\" )"
+  - "( PJRT_DEVICE=TPU timeout 900 python -c \"import torch, torch_xla; print('device', torch_xla.device(), torch.ones(2, device=torch_xla.device()).sum().item())\" && touch runs/tpu_ok || echo \"torch_xla not usable\" )"
+  - "[ -f runs/tpu_ok ] && python scripts/kaggle/lanes.py scripts/kaggle/lanes/w1226_t2_gdiff.yaml SVAE={SVAE} VVAE={VVAE} GAN={GAN} GDIFF={GDIFF} CAV={CAV} CAVEMB={CAVEMB} TGT={TGT}"

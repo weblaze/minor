@@ -1,0 +1,25 @@
+# Week of 2026-12-26, GPU session C, S4 through G-Diff on the T4s. Runs: scripts/kaggle/lanes/w1226_c_gdiff_t4.yaml.
+# Push after A2 and TPU session 1 have ended; a G-Diff checkpoint of session 1 is continued if there is one.
+name: abstraction-w1226-c
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+  - arunavganguly/abstraction-cav-mae
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-s4-probe"
+  - "{user}/abstraction-w1226-a2"
+  - "{user}/abstraction-w1226-t1"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+  CAV: audio_model.21.pth
+  CAVEMB: cav_mae_embeddings
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - "python scripts/kaggle/lanes.py scripts/kaggle/lanes/w1226_c_gdiff_t4.yaml GDIFF={GDIFF} CAV={CAV} CAVEMB={CAVEMB}"

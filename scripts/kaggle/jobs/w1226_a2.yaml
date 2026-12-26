@@ -1,0 +1,21 @@
+# Week of 2026-12-26, GPU session A2 (11.5 h), after A1 has ended. Runs: scripts/kaggle/lanes/w1226_a2.yaml.
+name: abstraction-w1226-a2
+branch: pipeline
+gpu: true
+datasets:
+  - arunavganguly/abstraction-own-autoencoder
+kernels:
+  - "{user}/abstraction-features"
+  - "{user}/abstraction-gan-r1-resume2"
+  - "{user}/abstraction-aefull-diff-ownae"
+  - "{user}/abstraction-w1226-a1"
+inputs:
+  MERT: mert_embeddings
+  ART_ZIP: abstract_art.zip
+  GAN: gan_r1amp_seed0_20261121T142711Z
+  GDIFF: diffusion_ownae_seed0_20261130T074222Z
+commands:
+  - "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader"
+  - "python -m zipfile -e {ART_ZIP} datasets/"
+  - "ln -s {MERT} datasets/mert_embeddings"
+  - "python scripts/kaggle/lanes.py scripts/kaggle/lanes/w1226_a2.yaml GAN={GAN} GDIFF={GDIFF}"
