@@ -4,6 +4,15 @@ Versioning scheme: `vX.Y.Z`. `X` = a stable, proven winner, method or breakthrou
 
 ## [Unreleased]
 
+### Added
+- `scripts/kaggle/lanes.py` and `scripts/kaggle/lanes/`: one lane of training runs per TPU chip or GPU, with resume from the highest-step checkpoint, a common deadline, a host-memory guard and a staged start for untried runs; jobs of the 12-26 week
+- `--grad-checkpoint {on,off}` for every bridge that takes `--generator`
+
+### Changed
+- G-Diff in a bridge: `diffusion_generator` section in `configs/base.yaml`. On a TPU or a GPU with 12 GB or more the sampler takes 32 latents at once without recomputation; smaller GPUs keep chunks of 8 with recomputation. Same images and gradients up to rounding
+- `--hours` of the S1, Q1, S3, S4 and teacher trainers counts from the start of the script, including loading
+- TPU: the G-Diff sampler, S4 and Q1 validation and the teacher trainer no longer force extra graph runs; the no-repeat bank has a fixed size
+
 ## [0.11.1] - 2026-12-11
 
 Tagged `v0.10.0` before the 2026-12-11 renumbering.

@@ -5,6 +5,7 @@ run and the global random states (Python, NumPy, torch CPU and CUDA), plus run-s
 all of it, so the continued run draws the same batches and noise as an uninterrupted one (up to nondeterministic
 GPU kernels). Written atomically: a run killed while saving keeps the previous checkpoint.
 """
+import glob
 import os
 import random
 from pathlib import Path
@@ -57,3 +58,19 @@ def load_checkpoint(path, modules, optimiser, scheduler, generators, device):
         torch.cuda.set_rng_state_all([s.cpu() for s in state["rng"]["cuda"]][:torch.cuda.device_count()])
     extra = {k: v.to(device) if torch.is_tensor(v) else v for k, v in state["extra"].items()}
     return state["step"], extra
+
+
+def latest_checkpoint(run, roots):
+    """(path, step) of the highest-step checkpoint.pt in any directory <run>_<timestamp> under `roots`, else
+    (None, 0). `run` is the run directory name up to the seed, e.g. s3_train_shuffled_gdoshuf48_seed0."""
+    best = (None, 0)
+    for root in roots:
+        for path in glob.glob(f"{glob.escape(str(root))}/**/{glob.escape(run)}_2*/checkpoint.pt", recursive=True):
+            try:
+                step = torch.load(path, map_location="cpu", weights_only=False)["step"]
+            except Exception as error:
+                print(f"skipped unreadable checkpoint {path}: {error}", flush=True)
+                continue
+            if step > best[1]:
+                best = (path, step)
+    return best

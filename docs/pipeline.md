@@ -22,7 +22,7 @@ scripts/run.py               front door
 scripts/smoke.py             smoke pipeline of every method
 scripts/regression.py        numerical regression check over the smoke pipelines
 scripts/results.py           table of all evaluation runs
-scripts/kaggle/              launch.py, kernel.py, make_job.py, jobs/, experiments/
+scripts/kaggle/              launch.py, kernel.py, make_job.py, jobs/, experiments/; lanes.py and lanes/ (runs per TPU chip or GPU)
 ```
 
 Methods on this branch (2026-12-05):
