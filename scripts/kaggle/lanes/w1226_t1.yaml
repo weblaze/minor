@@ -3,7 +3,7 @@
 # The next runs fill the hours a lane has left and continue in session 2: more S4 seeds first, then the leading
 # contenders with the fewest seeds (Q1 on the spatial VAE, S3 on the vector VAE). Real runs only, controls shared.
 device: tpu
-deadline_h: 8.65
+deadline_h: 8.5
 min_start_h: 1.0
 min_free_gb: 30
 start_free_gb: 75

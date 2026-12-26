@@ -41,7 +41,7 @@ from abstraction.utils.resume import latest_checkpoint
 
 RUNS = Path("runs")
 OUT_OF_MEMORY = ("out of memory", "RESOURCE_EXHAUSTED", "Out of memory")
-TRIAL_WAIT_H, TRIAL_LIMIT_H = 1.25, 1.0
+TRIAL_WAIT_H, TRIAL_LIMIT_H = 1.25, 2.0
 READY_STEPS, PROVEN_STEPS = 20, 100
 GRACE_H = 0.1
 TICK_S = 10
@@ -152,7 +152,7 @@ class Runner:
                 return False
             added = max(other.memory_before - other.memory_low, 0)
             return free >= max(1.5 * added, added + self.plan.get("min_free_gb", 0))
-        others = [lane[0] for lane in self.lanes.values() if not lane[0].trial]
+        others = [lane[0] for lane in self.lanes.values() if lane and not lane[0].trial]
         up = all(r.state not in ("waiting", "running") or r.progress() >= READY_STEPS for r in others)
         return up or self.elapsed() >= TRIAL_WAIT_H
 
